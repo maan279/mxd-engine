@@ -1,11 +1,11 @@
 package dev.mxd.engine.ui
 
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.text.InputType
 import android.view.GestureDetector
 import android.view.KeyEvent
@@ -16,6 +16,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import dev.mxd.engine.R
 import dev.mxd.engine.core.TerminalLink
 import java.util.concurrent.Executors
 
@@ -64,13 +65,16 @@ class TerminalSession(val title: String, private val open: () -> TerminalLink) {
 class TerminalView(context: Context, private val session: TerminalSession) : View(context) {
     private val density = resources.displayMetrics.density
     private var textDp = 13f
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE; textSize = textDp * density }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = resources.getFont(R.font.jetbrains_mono_nerd); textSize = textDp * density }
     private var cw = 1f
     private var chh = 1f
     private var scroll = 0f
     /** Set by the Ctrl key in the key bar; applies to the next key. */
     var ctrl = false
+    var alt = false
     var onCtrlUsed: () -> Unit = {}
+    private val padX = 6 * density
+    private val padY = 4 * density
 
     init {
         isFocusable = true
@@ -122,7 +126,7 @@ class TerminalView(context: Context, private val session: TerminalSession) : Vie
     private fun fit() {
         cw = paint.measureText("M")
         chh = paint.fontSpacing
-        if (width > 0 && height > 0) session.resize((width / cw).toInt().coerceAtLeast(2), (height / chh).toInt().coerceAtLeast(2))
+        if (width > 0 && height > 0) session.resize(((width - 2 * padX) / cw).toInt().coerceAtLeast(2), ((height - 2 * padY) / chh).toInt().coerceAtLeast(2))
         invalidate()
     }
 
@@ -132,13 +136,13 @@ class TerminalView(context: Context, private val session: TerminalSession) : Vie
         // Compose doesn't clip this view, so painting the whole canvas would cover its neighbours.
         paint.color = BG
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        c.translate(padX, padY)
         for (y in 0 until t.rows) {
             val row = t.line(y - off)
             val top = y * chh
             for (x in row.indices) {
                 val cell = row[x]
-                val cursor = off == 0 && t.cursorVisible && x == t.cx && y == t.cy && !session.closed
-                val inverse = (cell.flags and TermEmulator.INVERSE != 0) != cursor
+                val inverse = cell.flags and TermEmulator.INVERSE != 0
                 var fg = TermEmulator.rgb(if (cell.flags and TermEmulator.BOLD != 0 && cell.fg in 0..7) cell.fg + 8 else cell.fg, FG)
                 var bg = TermEmulator.rgb(cell.bg, BG)
                 if (inverse) { val s = fg; fg = bg; bg = s }
@@ -153,6 +157,14 @@ class TerminalView(context: Context, private val session: TerminalSession) : Vie
                 }
             }
         }
+        if (off == 0 && t.cursorVisible && !session.closed) {
+            // A thin blinking bar. Without focus it stays on, so it can still be found.
+            if (!hasFocus() || System.currentTimeMillis() / BLINK % 2 == 0L) {
+                paint.color = CURSOR; paint.alpha = 255
+                c.drawRect(t.cx * cw, t.cy * chh, t.cx * cw + 2 * density, (t.cy + 1) * chh, paint)
+            }
+            if (hasFocus()) postInvalidateDelayed(BLINK - System.currentTimeMillis() % BLINK)
+        }
     }
 
     fun send(s: String) { scroll = 0f; session.send(s) }
@@ -161,7 +173,18 @@ class TerminalView(context: Context, private val session: TerminalSession) : Vie
         if (ctrl && s.length == 1) {
             ctrl = false; onCtrlUsed()
             send((s[0].uppercaseChar().code and 0x1f).toChar().toString())
+        } else if (alt) {
+            alt = false; onCtrlUsed()
+            send("\u001b$s")
         } else send(s.replace('\n', '\r'))
+    }
+
+    /** Everything in the history and on the screen. */
+    fun copyAll() {
+        val text = synchronized(session.emulator) {
+            (-session.emulator.history.size until session.emulator.rows).joinToString("\n") { session.emulator.text(it) }
+        }.trim()
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Terminal", text))
     }
 
     fun arrow(c: Char) = send(if (synchronized(session.emulator) { session.emulator.appCursorKeys }) "\u001bO$c" else "\u001b[$c")
@@ -217,7 +240,9 @@ class TerminalView(context: Context, private val session: TerminalSession) : Vie
     }
 
     companion object {
-        const val BG = 0xFF0C1428.toInt()
-        const val FG = 0xFFE1E7F5.toInt()
+        const val BG = 0xFF05080A.toInt()
+        const val FG = 0xFFB9F5D4.toInt()
+        const val CURSOR = 0xFF00FF9C.toInt()
+        private const val BLINK = 600L
     }
 }

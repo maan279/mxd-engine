@@ -9,5 +9,9 @@ RUN --mount=type=cache,target=/root/.cache \
     done; exit 1
 WORKDIR /work
 COPY check.py /opt/check.py
+ENV LANG=C.UTF-8 COLORTERM=truecolor MXD_NAME=workbench
+COPY tmux.conf /etc/tmux.conf
+COPY shell.sh /etc/mxd-shell.sh
+RUN echo ". /etc/mxd-shell.sh" >> /etc/bash.bashrc
 # Keeps a tmux session open to come back to: docker compose exec agent tmux attach
 CMD ["sh", "-c", "tmux new-session -d -s main; exec sleep infinity"]

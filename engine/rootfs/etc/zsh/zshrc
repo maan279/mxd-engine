@@ -1,0 +1,62 @@
+# The engine's terminal. Your own settings go in ~/.zshrc, which is read after this file.
+[[ -o interactive ]] || return 0
+. /etc/profile.d/mxd.sh
+
+HISTFILE=~/.zsh_history HISTSIZE=20000 SAVEHIST=20000
+setopt share_history hist_ignore_all_dups hist_ignore_space hist_reduce_blanks
+setopt autocd interactive_comments no_beep extended_glob prompt_subst
+
+autoload -Uz compinit && compinit -u -d /tmp/.zcompdump
+zstyle ':completion:*' menu select
+zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|=*' 'l:|=* r:|=*'
+zstyle ':completion:*:warnings' format '%F{#ff3b5c}no matches%f'
+
+bindkey -e
+bindkey '^[[H' beginning-of-line '^[[F' end-of-line '^[[3~' delete-char
+bindkey '^[[1;5C' forward-word '^[[1;5D' backward-word
+# Up and down look for commands that start with what is already typed.
+autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
+zle -N up-line-or-beginning-search; zle -N down-line-or-beginning-search
+bindkey '^[[A' up-line-or-beginning-search '^[[B' down-line-or-beginning-search
+bindkey '^[OA' up-line-or-beginning-search '^[OB' down-line-or-beginning-search
+
+# ╭─ 󰡨 root@mxd  󰉋 ~/dir ─────────── ✗ 1  12:04
+# ╰─❯❯
+_mxd_prompt() {
+  local code=$? took='' right='' left dir fill
+  (( _mxd_start )) && (( took = SECONDS - _mxd_start )); _mxd_start=0
+  dir=${(%):-%(4~|…/%3~|%~)}
+  (( took > 2 )) && right+="%F{#ffd23f}󱦟 ${took}s%f "
+  (( code )) && right+="%F{#ff3b5c}✗ $code%f "
+  right+="%F{#1f6b4a}%D{%H:%M}%f"
+  left="%F{#1f6b4a}╭─%F{#00ff9c}%K{#00ff9c}%F{#04110b}%B󰡨 root@mxd %b%K{#00e5ff}%F{#00ff9c}%F{#04110b}%B 󰉋 ${dir//\%/%%} %b%k%F{#00e5ff}%f"
+  local plain='%([BSUbfksu]|([FK]|){*})'
+  fill=$(( COLUMNS - ${#${(%%)${(S%%)left//$~plain/}}} - ${#${(%%)${(S%%)right//$~plain/}}} - 3 ))
+  (( fill > 0 )) || { fill=0 right=''; }
+  PROMPT=$'\n'"$left %F{#123a29}${(l:$fill::─:)}%f $right"$'\n'"%F{#1f6b4a}╰─%B%(?.%F{#00ff9c}❯%F{#00e5ff}❯.%F{#ff3b5c}❯%F{#ff2e88}❯)%b%f "
+}
+_mxd_timer() { _mxd_start=$SECONDS; }
+SECONDS=1
+autoload -Uz add-zsh-hook
+add-zsh-hook precmd _mxd_prompt
+add-zsh-hook preexec _mxd_timer
+
+command_not_found_handler() { mxd_missing "$@"; }
+
+export LS_COLORS='di=1;38;2;0;229;255:ln=38;2;180;92;255:ex=1;38;2;0;255;156:*.yaml=38;2;255;210;63:*.yml=38;2;255;210;63:*.tar=38;2;255;46;136:*.gz=38;2;255;46;136:*.zip=38;2;255;46;136'
+alias ls='ls --color=auto' ll='ls -lah' la='ls -A' grep='grep --color=auto' ..='cd ..' ...='cd ../..'
+alias c='clear' dps='docker ps' dc='docker compose'
+
+[[ -n $MXD_SPLASH || $SHLVL -gt 1 ]] || { export MXD_SPLASH=1; /usr/lib/mxd/splash; }
+[[ -e ~/.zshrc ]] || touch ~/.zshrc  # or zsh asks questions at the first start
+
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#2f6b54'
+ZSH_AUTOSUGGEST_STRATEGY=(history completion)
+. /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
+typeset -A ZSH_HIGHLIGHT_STYLES=(
+  command 'fg=#00ff9c,bold' builtin 'fg=#00e5ff,bold' alias 'fg=#00ff9c,bold' function 'fg=#b45cff,bold'
+  unknown-token 'fg=#ff3b5c,bold' path 'fg=#d8ffe9,underline' commandseparator 'fg=#b45cff'
+  single-hyphen-option 'fg=#ffd23f' double-hyphen-option 'fg=#ffd23f'
+  single-quoted-argument 'fg=#ff2e88' double-quoted-argument 'fg=#ff2e88'
+)
+. /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh

@@ -11,7 +11,7 @@ RUN --mount=type=secret,id=ca \
     cp /etc/apk/repositories /tmp/repos; \
     if [ -n "$ALPINE_MIRROR" ]; then sed -i "s#https*://[^/]*#$ALPINE_MIRROR#" /tmp/repos; fi; \
     apk add --no-cache --repositories-file /tmp/repos bash bash-completion ca-certificates curl \
-      e2fsprogs e2fsprogs-extra iproute2 jq nano ncurses-terminfo-base openssh-client slirp4netns tar && rm /tmp/repos
+      e2fsprogs e2fsprogs-extra iproute2 jq nano ncurses-terminfo-base openssh-client slirp4netns tar zsh zsh-autosuggestions zsh-syntax-highlighting && rm /tmp/repos
 COPY --from=binfmt /usr/bin/qemu-x86_64 /usr/bin/qemu-i386 /usr/bin/qemu-arm /usr/lib/mxd/emulators/
 COPY rootfs/ /
 ARG MXD_VERSION=dev

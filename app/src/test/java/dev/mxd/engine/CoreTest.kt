@@ -103,17 +103,19 @@ class CoreTest {
         val dir = File("src/main/assets/tools")
         val tools = Tool.parse(File(dir, "catalog.json").readText())
         assertEquals(tools.size, tools.map { it.id }.toSet().size)
-        assertEquals(tools.map { it.id }.toSet(), dir.listFiles()!!.filter { it.isDirectory }.map { it.name }.toSet())
+        assertEquals(tools.map { it.id }.toSet(), dir.listFiles()!!.filter { it.isDirectory && it.name != "common" }.map { it.name }.toSet())
         for (t in tools) {
             assertEquals(t.id, RunInput.projectName(t.id))
-            assertEquals(t.id, t.files.toSet(), File(dir, t.id).list()!!.toSet())
+            val own = File(dir, t.id).list()!!.toSet()
+            assertEquals(t.id, own, t.files.toSet() intersect own)
+            (t.files - own).forEach { assertTrue("${t.id} $it", File(dir, "common/$it").exists()) }
             val compose = File(dir, "${t.id}/compose.yaml").readText()
             // Every password the project insists on is made, and nothing is made or asked for in vain.
             val needed = Regex("""\$\{(\w+):\?""").findAll(compose).map { it.groupValues[1] }.toSet()
             assertEquals(t.id, needed, t.secrets.keys)
             t.asks.keys.forEach { assertTrue("${t.id} $it", "\${$it" in compose) }
             if (t.port > 0) assertTrue(t.id, "\"${t.port}:" in compose)
-            if (t.shell.isNotEmpty()) assertTrue(t.id, "\n  ${t.shell[0]}:\n" in compose)
+            assertTrue(t.id, "\n  ${t.shell[0]}:\n" in compose)
         }
     }
 

@@ -280,8 +280,8 @@ class TermEmulator(cols: Int, rows: Int, private val reply: (String) -> Unit = {
         }
 
         private val BASE = longArrayOf(
-            0xff24424d, 0xffe5735c, 0xff6fc28b, 0xffe2b13c, 0xff6aa5dc, 0xffc58be0, 0xff5fb3b3, 0xffd3dedb,
-            0xff56737d, 0xffff9780, 0xff93dfab, 0xfff4cc6b, 0xff93c4f0, 0xffdcaef2, 0xff8ad6d6, 0xfff7fbf9,
+            0xff0b0f12, 0xffff3b5c, 0xff00ff9c, 0xffffd23f, 0xff2fa8ff, 0xffc45cff, 0xff00e5ff, 0xffb8c7cc,
+            0xff3b4a52, 0xffff6b81, 0xff7dffbf, 0xffffe680, 0xff7cc8ff, 0xffde9bff, 0xff80f2ff, 0xffeafff4,
         ).map { it.toInt() }.toIntArray()
     }
 }

@@ -157,14 +157,32 @@ class Model(val engine: Engine, private val asset: (String) -> String = { error(
     fun toolName(id: String): String? = runCatching { tools }.getOrNull()?.firstOrNull { it.id == id }?.name
 
     fun installTool(t: Tool, answers: Map<String, String>) = run("Install ${t.name}", listOf("sh", "/usr/lib/mxd/tool-install", t.id), before = {
-        t.files.forEach { api.writeFile(t.id, asset("tools/${t.id}/$it"), it) }
+        writeToolFiles(t)
         api.writeFile(t.id, t.env(answers), ".env")
     })
+
+    /** Files that several tools share are in the common folder. */
+    private fun writeToolFiles(t: Tool) = t.files.forEach { f ->
+        api.writeFile(t.id, runCatching { asset("tools/${t.id}/$f") }.getOrElse { asset("tools/common/$f") }, f)
+    }
+
+    /** Puts this app's version of the tool in place and downloads newer images. Settings and data stay. */
+    fun updateTool(t: Tool) = run(
+        "Update ${t.name}",
+        listOf("sh", "-c", "docker compose --progress plain pull --ignore-buildable && docker compose --progress plain up -d --build"), t.id,
+        before = { writeToolFiles(t) },
+    )
 
     /** Shows an installation that is still going on, or takes up one that failed. */
     fun continueInstall(t: Tool) = run("Install ${t.name}", listOf("sh", "/usr/lib/mxd/tool-install", t.id))
 
-    fun toolShell(t: Tool) = openTerminal(t.name, listOf("docker", "compose", "--project-directory", "/data/projects/${t.id}", "exec") + t.shell)
+    fun toolShell(t: Tool) {
+        // Only a service name means: an ordinary shell in that container.
+        if (t.shell.size == 1) containers.firstOrNull { it.project == t.id && it.running && "-${t.shell[0]}-" in it.name }?.let(::shell)
+        else openToolProgram(t)
+    }
+
+    private fun openToolProgram(t: Tool) = openTerminal(t.name, listOf("docker", "compose", "--project-directory", "/data/projects/${t.id}", "exec") + t.shell)
 
     suspend fun toolSettings(t: Tool): String =
         withContext(Dispatchers.IO) { runCatching { api.readFile(t.id, ".env") }.getOrElse { it.message ?: "Could not read them" } }
@@ -214,7 +232,12 @@ class Model(val engine: Engine, private val asset: (String) -> String = { error(
     }
 
     fun logs(c: Container) = openTerminal("${c.name} log", listOf("docker", "logs", "-f", "--tail", "300", c.id))
-    fun shell(c: Container) = openTerminal(c.name, listOf("docker", "exec", "-it", c.id, "sh", "-c", "command -v bash >/dev/null && exec bash; exec sh"))
+
+    /** A shell in a container, with the same look as the engine's own terminal. Nothing in the container is changed. */
+    fun shell(c: Container) = openTerminal(c.name, listOf(
+        "docker", "exec", "-it", "-e", "TERM=xterm-256color", "-e", "COLORTERM=truecolor", "-e", "LANG=C.UTF-8",
+        "-e", "MXD_NAME=${c.name}", "-e", "MXD_RC=" + asset("tools/common/shell.sh"), c.id, "sh", "-c", asset("tools/common/enter.sh"),
+    ))
 
     fun openTerminal(title: String = "Engine", argv: List<String> = emptyList()) {
         terminals += TerminalSession(title) { api.terminal(argv) }

@@ -85,6 +85,7 @@ private fun ToolRow(m: Model, t: Tool, color: Color?) {
                     DropdownMenu(more, { more = false }) {
                         if (running in 1 until mine.size) DropdownMenuItem({ Text("Start the rest") }, { more = false; m.compose(t.id, "Start", "up", "-d") }, leadingIcon = { Icon(Icons.Outlined.PlayArrow, null) })
                         if (running > 0) DropdownMenuItem({ Text("Stop") }, { more = false; m.compose(t.id, "Stop", "stop") }, leadingIcon = { Icon(Icons.Outlined.Stop, null) })
+                        DropdownMenuItem({ Text("Update") }, { more = false; m.updateTool(t) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) })
                         if (t.secrets.isNotEmpty()) DropdownMenuItem({ Text("Passwords") }, { more = false; passwords = true }, leadingIcon = { Icon(Icons.Outlined.Key, null) })
                         DropdownMenuItem({ Text("Remove") }, { more = false; remove = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null) })
                     }

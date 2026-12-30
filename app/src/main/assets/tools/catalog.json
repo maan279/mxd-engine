@@ -17,6 +17,7 @@
     "shell": [
       "agent",
       "tmux",
+      "-u",
       "attach",
       "-t",
       "main"
@@ -24,7 +25,9 @@
     "files": [
       "compose.yaml",
       "Dockerfile",
-      "check.py"
+      "check.py",
+      "shell.sh",
+      "tmux.conf"
     ]
   },
   {
@@ -39,13 +42,16 @@
     "shell": [
       "kali",
       "tmux",
+      "-u",
       "attach",
       "-t",
       "main"
     ],
     "files": [
       "compose.yaml",
-      "Dockerfile"
+      "Dockerfile",
+      "shell.sh",
+      "tmux.conf"
     ]
   },
   {
@@ -80,7 +86,9 @@
       "NEO4J_PASSWORD": ""
     },
     "asks": {},
-    "shell": [],
+    "shell": [
+      "neo4j"
+    ],
     "files": [
       "compose.yaml"
     ]
@@ -98,7 +106,9 @@
     "asks": {
       "ANTHROPIC_API_KEY": "Anthropic API key (optional)"
     },
-    "shell": [],
+    "shell": [
+      "litellm"
+    ],
     "files": [
       "compose.yaml"
     ]

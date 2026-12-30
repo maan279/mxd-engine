@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import dev.mxd.engine.core.*
 import dev.mxd.engine.ui.Load
 import dev.mxd.engine.ui.Tab
+import dev.mxd.engine.ui.TerminalSession
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,6 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.io.IOException
 
 /** Opens every screen with made-up contents and saves a picture of each in app/build/previews. Needs no engine. */
 @RunWith(RobolectricTestRunner::class)
@@ -68,6 +70,11 @@ class PreviewTest {
         rule.onNodeWithText("web").performClick(); shot("$kind-container")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.runOnUiThread { m.tab = Tab.Tools }; shot("$kind-tools")
+        // Real output of the engine's shell, recorded with a terminal 48 characters wide.
+        val t = TerminalSession("mxd") { throw IOException("offline") }
+        rule.runOnUiThread { m.terminals += t; m.tab = Tab.Terminal }; rule.waitForIdle(); Thread.sleep(300)
+        synchronized(t.emulator) { t.emulator.write("\u001bc".toByteArray()); t.emulator.write(javaClass.getResource("/shell.txt")!!.readBytes()) }
+        rule.runOnUiThread { t.onChange() }; shot("$kind-terminal")
         rule.runOnUiThread { m.tab = Tab.Engine }; shot("$kind-engine")
         rule.onNodeWithText("Images").performScrollTo().performClick(); shot("$kind-images")
     }

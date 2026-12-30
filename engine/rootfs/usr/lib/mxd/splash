@@ -1,0 +1,33 @@
+#!/bin/sh
+# The first lines of a new terminal: the name, and what the engine has to work with.
+c() { printf '\033[38;2;%sm' "$1"; }
+G=$(c '0;255;156') C=$(c '0;229;255') P=$(c '180;92;255') D=$(c '31;107;74') T=$(c '216;255;233') R=$(printf '\033[0m')
+B1=$(c '0;250;180') B2=$(c '0;240;215') B3=$(c '90;160;255')
+cat <<X
+
+ $G███╗   ███╗██╗  ██╗██████╗
+ $B1████╗ ████║╚██╗██╔╝██╔══██╗
+ $B2██╔████╔██║ ╚███╔╝ ██║  ██║
+ $C██║╚██╔╝██║ ██╔██╗ ██║  ██║
+ $B3██║ ╚═╝ ██║██╔╝ ██╗██████╔╝
+ $P╚═╝     ╚═╝╚═╝  ╚═╝╚═════╝  ${D}engine$R
+
+X
+bar() { # used total
+  n=$(( $2 > 0 ? $1 * 12 / $2 : 0 )); i=0; s=$G
+  while [ $i -lt 12 ]; do [ $i -eq $n ] && s="$s$D"; if [ $i -lt $n ]; then s="$s■"; else s="$s·"; fi; i=$((i + 1)); done
+  printf '%s' "$s"
+}
+gb() { awk -v k="$1" 'BEGIN { printf k < 1048576 ? "%.0f MB" : "%.1f GB", k < 1048576 ? k / 1024 : k / 1048576 }'; }
+row() { printf '%s│ %s%s %-10s%s%s\n' " $D" "$C" "$1" "$2" "$T" "$3$R"; }
+api() { curl -s -m 2 --unix-socket /run/docker.sock "http://d/$1"; }
+eval "$(api info | jq -r '@sh "run=\(.ContainersRunning) all=\(.Containers) img=\(.Images) ver=\(.ServerVersion)"' 2>/dev/null)"
+mt=$(awk '/^MemTotal/ {print $2}' /proc/meminfo) ma=$(awk '/^MemAvailable/ {print $2}' /proc/meminfo)
+set -- $(df -k /data | awk 'END {print $3, $3 + $4}')
+echo " $D╭──[ system ]────────────────────────"
+row 󰡨 docker "${ver:-starting}"
+row 󰆧 running "${run:-0} of ${all:-0} containers"
+row 󰋩 images "${img:-0}"
+row 󰍛 memory "$(bar $((mt - ma)) "$mt")$T $(gb $((mt - ma))) / $(gb "$mt")"
+row 󰋊 storage "$(bar "$1" "$2")$T $(gb "$1") / $(gb "$2")"
+echo " $D╰────────────────────────────────────$R"

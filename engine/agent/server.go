@@ -256,7 +256,10 @@ func (s *server) run(w http.ResponseWriter, r *http.Request) {
 func (s *server) pty(w http.ResponseWriter, r *http.Request) {
 	argv := r.URL.Query()["arg"]
 	if len(argv) == 0 {
-		argv = []string{"bash", "-l"}
+		argv = []string{"zsh", "-l"}
+		if _, err := exec.LookPath("zsh"); err != nil {
+			argv = []string{"bash", "-l"}
+		}
 	}
 	c := exec.Command(argv[0], argv[1:]...)
 	c.Dir = homeDir
@@ -268,7 +271,7 @@ func (s *server) pty(w http.ResponseWriter, r *http.Request) {
 		}
 		c.Dir = d
 	}
-	c.Env = append(os.Environ(), "TERM=xterm-256color", "HOME=/root", "LANG=C.UTF-8")
+	c.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "HOME=/root", "LANG=C.UTF-8")
 	f, err := pty.Start(c)
 	if err != nil {
 		fail(w, 500, err)

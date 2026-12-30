@@ -16,11 +16,13 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,22 +32,32 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.mxd.engine.R
 import dev.mxd.engine.core.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -287,41 +299,82 @@ private fun ImagesScreen(m: Model, onClose: () -> Unit) {
 // ---- Terminal ----
 
 @Composable
-private fun TerminalScreen(m: Model) = MxdTheme(dark = true) {
+private fun TerminalScreen(m: Model) {
     LaunchedEffect(Unit) { if (m.terminals.isEmpty()) m.openTerminal() }
-    val session = m.terminals.getOrNull(m.terminal) ?: return@MxdTheme
+    val session = m.terminals.getOrNull(m.terminal) ?: return
     var ctrl by remember { mutableStateOf(false) }
+    var alt by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<TerminalView?>(null) }
+    val neon = Color(TerminalView.CURSOR)
+    val ink = Color(0xFF04110B)
+    val quiet = Color(0xFF13241C)
     Column(Modifier.fillMaxSize().background(Color(TerminalView.BG))) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-            m.terminals.forEachIndexed { i, t ->
-                InputChip(
-                    i == m.terminal, { m.terminal = i }, { Text(t.title, maxLines = 1) }, Modifier.padding(start = 8.dp),
-                    trailingIcon = { Icon(Icons.Outlined.Close, "Close ${t.title}", Modifier.size(18.dp).clickable { m.closeTerminal(i) }) },
-                )
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                m.terminals.forEachIndexed { i, t ->
+                    val on = i == m.terminal
+                    Row(
+                        Modifier.height(36.dp).clip(RoundedCornerShape(8.dp)).background(if (on) neon else quiet).clickable { m.terminal = i }.padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(t.title, color = if (on) ink else neon, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                        Icon(
+                            Icons.Outlined.Close, "Close ${t.title}",
+                            Modifier.clickable { m.closeTerminal(i) }.padding(horizontal = 9.dp).size(16.dp), tint = if (on) ink else neon,
+                        )
+                    }
+                }
             }
-            IconButton(onClick = { m.openTerminal() }) { Icon(Icons.Outlined.Add, "New terminal", tint = Color(TerminalView.FG)) }
+            IconButton(onClick = { m.openTerminal() }) { Icon(Icons.Outlined.Add, "New terminal", tint = neon) }
+            IconButton(onClick = { view?.copyAll(); m.message = "Copied the whole terminal" }) { Icon(Icons.Outlined.ContentCopy, "Copy everything", Modifier.size(20.dp), tint = neon) }
+            IconButton(onClick = { view?.paste() }) { Icon(Icons.Outlined.ContentPaste, "Paste", Modifier.size(20.dp), tint = neon) }
         }
         key(session) {
             AndroidView(
-                { TerminalView(it, session).also { v -> view = v; v.onCtrlUsed = { ctrl = false } } },
-                Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp),
+                { TerminalView(it, session).also { v -> view = v; v.onCtrlUsed = { ctrl = false; alt = false } } },
+                Modifier.weight(1f).fillMaxWidth(),
             )
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            @Composable fun k(label: String, on: Boolean = false, run: (TerminalView) -> Unit) = TextButton(
-                { view?.let(run) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.widthIn(min = 44.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = Color(if (on) 0xFFFFC857.toInt() else TerminalView.FG)),
-            ) { Text(label) }
-            k("Esc") { it.send("\u001b") }
-            k("Tab") { it.send("\t") }
-            k("Ctrl", ctrl) { it.ctrl = !it.ctrl; ctrl = it.ctrl }
-            k("↑") { it.arrow('A') }; k("↓") { it.arrow('B') }; k("←") { it.arrow('D') }; k("→") { it.arrow('C') }
-            k("/") { it.type("/") }; k("-") { it.type("-") }; k("|") { it.type("|") }
-            k("Paste") { it.paste() }
+        @Composable fun RowScope.k(label: String, on: Boolean = false, repeats: Boolean = false, run: (TerminalView) -> Unit) =
+            TerminalKey(label, on, repeats) { view?.let(run) }
+        Row(Modifier.fillMaxWidth()) {
+            k("ESC") { it.send("\u001b") }; k("/") { it.type("/") }; k("-") { it.type("-") }; k("|") { it.type("|") }
+            k("HOME") { it.send("\u001b[H") }; k("↑", repeats = true) { it.arrow('A') }; k("END") { it.send("\u001b[F") }; k("PGUP", repeats = true) { it.send("\u001b[5~") }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            k("TAB") { it.send("\t") }; k("CTRL", ctrl) { it.ctrl = !it.ctrl; ctrl = it.ctrl }; k("ALT", alt) { it.alt = !it.alt; alt = it.alt }; k("~") { it.type("~") }
+            k("←", repeats = true) { it.arrow('D') }; k("↓", repeats = true) { it.arrow('B') }; k("→", repeats = true) { it.arrow('C') }; k("PGDN", repeats = true) { it.send("\u001b[6~") }
         }
     }
 }
+
+/** A key of the bar under the terminal. Arrows and page keys repeat while held. */
+@Composable
+private fun RowScope.TerminalKey(label: String, on: Boolean, repeats: Boolean, run: () -> Unit) {
+    val act by rememberUpdatedState(run)
+    var down by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Box(
+        Modifier.weight(1f).height(40.dp).background(if (on) Color(0xFF00FF9C) else if (down) Color(0xFF13241C) else Color.Transparent)
+            .semantics { role = Role.Button; onClick { act(); true } }
+            .pointerInput(repeats) {
+                detectTapGestures(onPress = {
+                    down = true
+                    act()
+                    val again = if (repeats) scope.launch { delay(400); while (true) { act(); delay(60) } } else null
+                    tryAwaitRelease()
+                    again?.cancel()
+                    down = false
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        // The size follows the key, not the text setting: eight keys have to fit.
+        Text(label, color = if (on) Color(0xFF04110B) else Color(0xFF7DFFBF), fontSize = with(LocalDensity.current) { 13.dp.toSp() }, maxLines = 1, fontFamily = TerminalFont)
+    }
+}
+
+private val TerminalFont = FontFamily(Font(R.font.jetbrains_mono_nerd))
 
 // ---- Engine ----
 
