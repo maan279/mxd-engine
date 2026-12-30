@@ -8,6 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import dev.mxd.engine.core.*
 import dev.mxd.engine.ui.Load
+import dev.mxd.engine.ui.ProjectEdit
 import dev.mxd.engine.ui.Tab
 import dev.mxd.engine.ui.TerminalSession
 import org.junit.Rule
@@ -96,6 +97,19 @@ class PreviewTest {
         rule.onNodeWithText("web").performClick(); shot("$kind-container")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.runOnUiThread { m.tab = Tab.Tools }; shot("$kind-tools")
+        val compose = "services:\n  db:\n    image: postgres:18-alpine\n    environment:\n      POSTGRES_PASSWORD: ${'$'}{POSTGRES_PASSWORD}\n      TZ: ${'$'}{TZ:-UTC}\n    ports:\n      - ${'$'}{PORT:?The port to open}:5432\n"
+        rule.runOnUiThread {
+            m.editing = ProjectEdit("postgres").apply {
+                files = listOf(ProjectFile(".env", 120), ProjectFile("compose.yaml", 661), ProjectFile("conf/postgresql.conf", 4_200)); loaded = true
+                saved["compose.yaml"] = compose
+                saved[".env"] = "# The password of the user postgres\nPOSTGRES_PASSWORD=first\n\n# Shown in the browser\nPOSTGRES_DB=shop\n"
+                drafts[".env"] = saved[".env"]!!.replace("first", "second"); path = ".env"
+            }
+        }
+        shot("$kind-settings")
+        rule.onNodeWithText("compose.yaml").performClick(); shot("$kind-edit")
+        rule.onNodeWithText("Other files").performScrollTo().performClick(); shot("$kind-files"); closeSheet()
+        rule.runOnUiThread { m.editing = null }
         rule.runOnUiThread { m.browsing = true }; shot("$kind-browse")
         rule.onNodeWithText("What do you need?").performTextInput("monitor"); rule.mainClock.advanceTimeBy(1_500)
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("mealie")); shot("$kind-search")

@@ -9,12 +9,14 @@ import dev.mxd.engine.core.Catalog
 import dev.mxd.engine.core.Container
 import dev.mxd.engine.core.Engine
 import dev.mxd.engine.core.EngineApi
+import dev.mxd.engine.core.EnvFile
 import dev.mxd.engine.core.Finder
 import dev.mxd.engine.core.Found
 import dev.mxd.engine.core.Image
 import dev.mxd.engine.core.ImageInfo
 import dev.mxd.engine.core.Network
 import dev.mxd.engine.core.Online
+import dev.mxd.engine.core.ProjectFile
 import dev.mxd.engine.core.RepoApp
 import dev.mxd.engine.core.RunInput
 import dev.mxd.engine.core.StoreApp
@@ -97,7 +99,7 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
 
     fun reset() {
         browsing = false
-        volumes = null; networks = null
+        volumes = null; networks = null; editing = null
         usage = emptyMap(); lastUsage = null
         containers = emptyList(); images = emptyList(); projects = emptyList(); loaded = false
         terminals.forEach { it.close() }; terminals.clear(); terminal = 0
@@ -155,21 +157,61 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
     fun compose(project: String, title: String, vararg args: String) =
         run("$title $project", listOf("docker", "compose", "--progress", "plain") + args, project)
 
-    /** [env] holds settings from a catalog. Null leaves the project's own settings alone. */
-    fun saveProject(name: String, text: String, start: Boolean, env: String? = null) {
-        fun write() {
-            api.writeFile(name, text, composeFile(name))
-            if (env != null) { api.writeFile(name, env, ".env"); if ("stack.env" in text) api.writeFile(name, env, "stack.env") }
+    /** The project that is open in the editor. */
+    var editing by mutableStateOf<ProjectEdit?>(null)
+
+    /** [drafts] are files that aren't saved yet, for a new project. [title] is its name when it comes from the store. */
+    fun edit(name: String, drafts: Map<String, String> = emptyMap(), title: String? = null) {
+        val e = ProjectEdit(name, drafts, title)
+        editing = e
+        scope.launch {
+            val (files, more) = withContext(Dispatchers.IO) { runCatching { if (name in projects || drafts.isEmpty()) api.files(name) else null }.getOrNull() } ?: (emptyList<ProjectFile>() to false)
+            e.files = files; e.more = more
+            ProjectEdit.COMPOSE.firstOrNull { c -> files.any { it.path == c } }?.let { if (e.path == e.compose) e.path = it; e.compose = it }
+            for (p in listOf(e.compose, ProjectEdit.ENV)) load(e, p)
+            // Settings are what most people come for. The compose file opens when there are none.
+            if (drafts.isEmpty() && e.path == e.compose && (e.saved[ProjectEdit.ENV] != null || EnvFile.wanted(e.text(e.compose).orEmpty()).isNotEmpty())) e.path = ProjectEdit.ENV
+            e.loaded = true
         }
-        if (start) run("Start $name", listOf("docker", "compose", "--progress", "plain", "up", "-d", "--build"), name, before = ::write)
-        else act(name) { write() }
     }
 
-    suspend fun readProject(name: String) = withContext(Dispatchers.IO) { runCatching { api.readFile(name, composeFile(name)) }.getOrDefault("") }
+    /** Opens one more file. A name that isn't there yet starts empty. */
+    fun openFile(path: String) {
+        val e = editing ?: return
+        scope.launch { if (e.text(path) != null || load(e, path)) e.path = path }
+    }
 
-    /** Projects from the internet use one of four names. Docker takes the first of these that is there. */
-    private fun composeFile(project: String) =
-        listOf("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml").firstOrNull { runCatching { api.readFile(project, it) }.isSuccess } ?: "compose.yaml"
+    private suspend fun load(e: ProjectEdit, path: String): Boolean {
+        if (e.files.none { it.path == path }) { if (e.text(path) == null) e.drafts[path] = ""; return true }
+        return withContext(Dispatchers.IO) { runCatching { api.readFile(e.name, path) } }
+            .onSuccess { e.saved[path] = it }.onFailure { message = "$path: ${it.message}" }.isSuccess
+    }
+
+    fun saveEdit(start: Boolean) {
+        val e = editing ?: return
+        val files = e.drafts.filterKeys { it in e.changed }.toMutableMap()
+        // Stacks made for Portainer read their settings from this name.
+        val stack = "stack.env"
+        if (stack in e.text(e.compose).orEmpty() && e.files.none { it.path == stack } && stack !in files) files[stack] = e.text(ProjectEdit.ENV).orEmpty()
+        val title = e.title
+        fun write() {
+            files.forEach { (p, t) -> api.writeFile(e.name, t, p) }
+            scope.launch {
+                e.saved.putAll(files)
+                // What was typed while it was being saved stays a change.
+                files.forEach { (p, t) -> if (e.drafts[p] == t) e.drafts.remove(p) }
+                e.files = (e.files + files.map { (p, t) -> ProjectFile(p, t.toByteArray().size.toLong()) }).associateBy { it.path }.values.sortedBy { it.path }
+                if (title != null) remember(e.name, title)
+            }
+        }
+        if (!start) return act(e.name, after = { if (files.keys.all { it in e.saved && it !in e.changed }) message = "Saved" }) { write() }
+        // Docker only notices changes in the compose file and in settings. Programs read other files when they start.
+        val again = files.keys.any { it != e.compose && it != ProjectEdit.ENV }
+        run(
+            "Start ${e.name}", listOf("docker", "compose", "--progress", "plain", "up", "-d", "--build") + if (again) listOf("--force-recreate") else emptyList(),
+            e.name, before = ::write, after = { code -> if (code == 0 && editing === e && e.changed.isEmpty()) editing = null },
+        )
+    }
 
     /** Stops the project's containers first, so nothing is left running without its file. */
     fun deleteProject(name: String) = run(
@@ -291,12 +333,18 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
 
     private fun forget(id: String) { if (id in storeApps) { storeApps = storeApps - id; engine.settings.storeApps = storeApps } }
 
-    fun installRepo(r: RepoApp) {
+    /** With [start] off, the project is only downloaded and its settings open. */
+    fun installRepo(r: RepoApp, start: Boolean = true) {
         remember(r.id, r.name)
         // Without files to build or mount, only the top folder is downloaded.
         val clone = "git clone --depth 1 " + (if (r.needs.needsFiles) "" else "--filter=blob:none --sparse ") + "-- \"$1\" \"/data/projects/$2\""
         val settings = "[ -e .env ] || for f in .env.example .env.sample env.example; do [ -f $" + "f ] && { cp $" + "f .env; echo \"Settings copied from $" + "f\"; break; }; done"
-        run("Install ${r.name}", listOf("sh", "-c", "$clone && cd \"/data/projects/$2\" && { $settings; exec sh /usr/lib/mxd/tool-install \"$2\"; }", "sh", "https://github.com/${r.repo}", r.id))
+        val then = if (start) "exec sh /usr/lib/mxd/tool-install \"$2\"" else "true"
+        run(
+            if (start) "Install ${r.name}" else "Download ${r.name}",
+            listOf("sh", "-c", "$clone && cd \"/data/projects/$2\" && { $settings; $then; }", "sh", "https://github.com/${r.repo}", r.id),
+            after = { code -> if (!start && code == 0) { task = null; edit(r.id) } },
+        )
     }
 
     suspend fun fetch(url: String): Result<String> = withContext(Dispatchers.IO) { runCatching { (online ?: throw IOException("offline")).get(url) } }
@@ -317,8 +365,8 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
         run("Install ${a.title}", listOf("sh", "/usr/lib/mxd/tool-install", name), before = { api.writeFile(name, a.compose(ports, answers)) })
     }
 
-    /** An app that came as a compose file, after the user looked at it. */
-    fun keepAsApp(id: String, title: String) = remember(id, title)
+    /** Files that come with a tested tool. An update writes them again. */
+    fun toolFiles(id: String): List<String> = tools.firstOrNull { it.id == id }?.files.orEmpty()
 
     fun toolName(id: String): String? = runCatching { tools }.getOrNull()?.firstOrNull { it.id == id }?.name
 

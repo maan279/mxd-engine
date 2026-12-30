@@ -49,7 +49,6 @@ internal fun BrowseScreen(m: Model) {
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var app by remember { mutableStateOf<StoreApp?>(null) }
     var repo by remember { mutableStateOf<RepoApp?>(null) }
-    var draft by remember { mutableStateOf<Triple<StoreApp, String, String>?>(null) }
     var links by remember { mutableStateOf(false) }
     val text = query.trim()
     val searching = text.length >= 2
@@ -59,7 +58,6 @@ internal fun BrowseScreen(m: Model) {
         if (source == Source.GitHub && text.isEmpty() || searching && source in setOf(Source.All, Source.GitHub)) m.searchRepos(text)
         if (searching && source in setOf(Source.All, Source.Hub)) m.searchHub(text)
     }
-    draft?.let { (a, file, env) -> Editor(m, a.id, file, env) { if (m.task != null) m.keepAsApp(a.id, a.title); draft = null }; return }
     BackHandler { if (query.isNotEmpty()) query = "" else m.browsing = false }
 
     val words = text.lowercase().split(' ').filter { it.isNotEmpty() }
@@ -128,7 +126,7 @@ internal fun BrowseScreen(m: Model) {
             if (hub?.error != null) item { FilledTonalButton(onClick = { m.searchHub(text) }, Modifier.padding(horizontal = 24.dp)) { Text("Try again") } }
         }
     }
-    app?.let { a -> AppSheet(m, a, { app = null }) { file, env -> app = null; draft = Triple(a, file, env) } }
+    app?.let { a -> AppSheet(m, a, { app = null }) { file, env -> app = null; m.edit(a.id, mapOf("compose.yaml" to file, ProjectEdit.ENV to env), a.title) } }
     repo?.let { r -> RepoSheet(m, r) { repo = null } }
     if (links) CatalogDialog(m) { links = false }
 }
@@ -173,6 +171,7 @@ private fun RepoSheet(m: Model, r: RepoApp, onClose: () -> Unit) {
                 Button(onClick = { onClose(); m.browsing = false; m.tab = Tab.Home }, Modifier.fillMaxWidth().padding(top = 12.dp).height(52.dp)) { Text("Show it on Home") }
             } else {
                 Muted("Some projects want settings first. Its page says which. Only install what you trust.", Modifier.padding(top = 16.dp))
+                OutlinedButton(onClick = { onClose(); m.installRepo(r, start = false) }, Modifier.fillMaxWidth().padding(top = 12.dp).height(52.dp)) { Text("Set it up first") }
                 Button(onClick = { onClose(); m.installRepo(r) }, Modifier.fillMaxWidth().padding(top = 12.dp).height(52.dp)) { Text("Install") }
             }
         }

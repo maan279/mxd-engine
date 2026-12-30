@@ -326,21 +326,6 @@ func (s *server) projectDir(name string) (string, error) {
 	return filepath.Join(s.cfg.Projects, name), nil
 }
 
-func (s *server) projectFile(r *http.Request) (string, error) {
-	dir, err := s.projectDir(r.PathValue("name"))
-	if err != nil {
-		return "", err
-	}
-	p := r.URL.Query().Get("path")
-	if p == "" {
-		p = "compose.yaml"
-	}
-	if !filepath.IsLocal(p) {
-		return "", errors.New("path must stay inside the project")
-	}
-	return filepath.Join(dir, p), nil
-}
-
 func (s *server) listProjects(w http.ResponseWriter, _ *http.Request) {
 	es, _ := os.ReadDir(s.cfg.Projects)
 	names := []string{}
@@ -350,43 +335,6 @@ func (s *server) listProjects(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	writeJSON(w, names)
-}
-
-func (s *server) readFile(w http.ResponseWriter, r *http.Request) {
-	p, err := s.projectFile(r)
-	if err != nil {
-		fail(w, 400, err)
-		return
-	}
-	b, err := os.ReadFile(p)
-	if err != nil {
-		fail(w, 404, err)
-		return
-	}
-	w.Write(b)
-}
-
-func (s *server) writeFile(w http.ResponseWriter, r *http.Request) {
-	p, err := s.projectFile(r)
-	if err != nil {
-		fail(w, 400, err)
-		return
-	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<20))
-	if err == nil {
-		err = os.MkdirAll(filepath.Dir(p), 0o755)
-	}
-	if err == nil {
-		err = os.WriteFile(p+".tmp", b, 0o644)
-	}
-	if err == nil {
-		err = os.Rename(p+".tmp", p)
-	}
-	if err != nil {
-		fail(w, 500, err)
-		return
-	}
-	w.WriteHeader(204)
 }
 
 func (s *server) deleteProject(w http.ResponseWriter, r *http.Request) {

@@ -11,6 +11,8 @@ import java.net.Socket
 import java.net.URL
 import java.net.URLEncoder
 
+data class ProjectFile(val path: String, val size: Long)
+
 data class Container(
     val id: String, val name: String, val image: String, val state: String, val status: String, val project: String?,
     val networks: List<String> = emptyList(),
@@ -135,6 +137,10 @@ class EngineApi(private val token: String, private val port: Int = PORT) {
     fun removeNetwork(id: String) { request("DELETE", "/networks/$id") }
 
     fun projects(): List<String> = JSONArray(request("GET", "/_engine/projects")).let { a -> List(a.length()) { a.getString(it) } }
+    /** The project's files, and whether there are more than the engine lists. */
+    fun files(project: String): Pair<List<ProjectFile>, Boolean> = JSONObject(request("GET", "/_engine/projects/$project/files")).run {
+        getJSONArray("files").objects().map { ProjectFile(it.getString("path"), it.getLong("size")) } to getBoolean("more")
+    }
     fun readFile(project: String, path: String = "compose.yaml") = request("GET", "/_engine/projects/$project/file?path=${enc(path)}")
     fun writeFile(project: String, text: String, path: String = "compose.yaml") {
         request("PUT", "/_engine/projects/$project/file?path=${enc(path)}", text.toByteArray())

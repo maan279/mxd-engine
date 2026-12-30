@@ -6,13 +6,17 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-func testServer(t *testing.T) *httptest.Server {
+func testServer(t *testing.T) *httptest.Server { return testServerIn(t, t.TempDir()) }
+
+func testServerIn(t *testing.T, projects string) *httptest.Server {
 	sock := filepath.Join(t.TempDir(), "d.sock")
 	l, err := net.Listen("unix", sock)
 	if err != nil {
@@ -28,7 +32,7 @@ func testServer(t *testing.T) *httptest.Server {
 		}
 		io.WriteString(w, "docker:"+r.URL.Path)
 	}))
-	s := httptest.NewServer(newHandler(Config{Token: "t", Listen: ":2375", Projects: t.TempDir()}, sock))
+	s := httptest.NewServer(newHandler(Config{Token: "t", Listen: ":2375", Projects: projects}, sock))
 	t.Cleanup(s.Close)
 	return s
 }
@@ -92,6 +96,78 @@ func TestProjects(t *testing.T) {
 	}
 	if _, b := do(t, s, "GET", "/_engine/projects", "", "t"); strings.TrimSpace(b) != `["web"]` {
 		t.Fatal(b)
+	}
+}
+
+func TestProjectFiles(t *testing.T) {
+	projects := t.TempDir()
+	s := testServerIn(t, projects)
+	const at = "/_engine/projects/web/"
+	put := func(p, text string) {
+		t.Helper()
+		if c, b := do(t, s, "PUT", at+"file?path="+p, text, "t"); c != 204 {
+			t.Fatal(p, c, b)
+		}
+	}
+	put("compose.yaml", "services: {}")
+	put("a/b/conf.txt", "x")
+	put(".git/config", "x")
+	put(".install.log", "x")
+	dir := filepath.Join(projects, "web")
+	outside := filepath.Join(t.TempDir(), "secret")
+	os.WriteFile(outside, []byte("secret"), 0o600)
+	os.Symlink(outside, filepath.Join(dir, "link"))
+	os.Symlink(filepath.Dir(outside), filepath.Join(dir, "folder"))
+	if _, b := do(t, s, "GET", at+"files", "", "t"); strings.TrimSpace(b) != `{"files":[{"path":"compose.yaml","size":12},{"path":"a/b/conf.txt","size":1}],"more":false}` {
+		t.Fatal(b)
+	}
+	for _, p := range []string{"link", "folder/secret"} {
+		if c, b := do(t, s, "GET", at+"file?path="+p, "", "t"); c != 400 || strings.Contains(b, `"secret"`) {
+			t.Fatal("followed a link out", c, b)
+		}
+		if c, _ := do(t, s, "PUT", at+"file?path="+p, "bad", "t"); c != 400 {
+			t.Fatal("wrote through a link", c)
+		}
+	}
+	if b, _ := os.ReadFile(outside); string(b) != "secret" {
+		t.Fatal("changed a file outside")
+	}
+
+	// The same file stays, with its rights, also when the new text is shorter.
+	f := filepath.Join(dir, "a/b/conf.txt")
+	put("a/b/conf.txt", "a long text")
+	os.Chmod(f, 0o600)
+	before, _ := os.Stat(f)
+	put("a/b/conf.txt", "short")
+	after, _ := os.Stat(f)
+	if b, _ := os.ReadFile(f); string(b) != "short" || !os.SameFile(before, after) || after.Mode().Perm() != 0o600 {
+		t.Fatal(string(b), after.Mode())
+	}
+
+	os.WriteFile(filepath.Join(dir, "x.png"), []byte{0x89, 'P', 0, 1}, 0o644)
+	os.WriteFile(filepath.Join(dir, "big"), make([]byte, maxText+1), 0o644)
+	for p, want := range map[string]int{"x.png": 415, "big": 413, "a": 400, "none": 404} {
+		if c, b := do(t, s, "GET", at+"file?path="+p, "", "t"); c != want {
+			t.Fatal(p, c, b)
+		}
+	}
+	if c, _ := do(t, s, "PUT", at+"file?path=a", "x", "t"); c != 400 {
+		t.Fatal("wrote over a folder", c)
+	}
+}
+
+func TestManyProjectFiles(t *testing.T) {
+	projects := t.TempDir()
+	s := testServerIn(t, projects)
+	dir := filepath.Join(projects, "web")
+	os.MkdirAll(filepath.Join(dir, "a"), 0o755)
+	for i := range maxFiles + 5 {
+		os.WriteFile(filepath.Join(dir, "a", strconv.Itoa(i)), nil, 0o644)
+	}
+	os.WriteFile(filepath.Join(dir, "z.yaml"), nil, 0o644)
+	_, b := do(t, s, "GET", "/_engine/projects/web/files", "", "t")
+	if !strings.HasPrefix(b, `{"files":[{"path":"z.yaml"`) || !strings.Contains(b, `"more":true`) || strings.Count(b, `"path"`) != maxFiles {
+		t.Fatal(b[:200])
 	}
 }
 

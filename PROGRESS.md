@@ -63,6 +63,8 @@ Other finds: `pip` gives up with a false version conflict when one download fail
 - Uptime Kuma from its GitHub project, with the app's own clone and install commands: runs, healthy, page opens, removed cleanly. Not tested by hand yet: installing from the Browse page itself.
 - After 31, not on the phone yet: clearer warnings that deleting a project also deletes data in its folder (many GitHub projects save there).
 
+- Settings editor written, not on the phone yet: `.env` as a form (secrets hidden, settings the compose file asks for are listed), every other text file up to 256 KB, "Set it up first" for GitHub projects. Compose 5.8.1 on the phone reads the quoting that `EnvFile` writes back as the same text. Agent tests pass, including links that lead out of a project.
+
 ## Next
 
 Read the virtual phone's result of run 52784601632. The owner tries the new design. Then volumes and networks screens with volume backups.

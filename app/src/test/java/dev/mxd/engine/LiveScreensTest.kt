@@ -75,7 +75,10 @@ class LiveScreensTest {
         assertTrue(ports.toString(), ports.any { it.port == 8088 && it.container == "web" })
         m.engine.mutablePorts.value = ports
 
-        m.saveProject("shop", "services:\n  cache:\n    image: redis:8-alpine\n  web:\n    image: nginx:alpine\n    ports: [\"8090:80\"]\n", true)
+        val shop = "services:\n  cache:\n    image: redis:8-alpine\n  web:\n    image: nginx:alpine\n    ports: [\"${'$'}{PORT}:80\"]\n"
+        rule.runOnUiThread { m.edit("shop", mapOf("compose.yaml" to shop, ".env" to "PORT=8090\n")) }
+        until("editor") { m.editing!!.loaded }
+        rule.runOnUiThread { m.saveEdit(true) }
         until("project up", 300) { m.task?.exit != null }
         assertEquals(m.task!!.output, 0, m.task!!.exit)
         rule.runOnUiThread { m.task = null }

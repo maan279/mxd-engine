@@ -95,6 +95,7 @@ func newHandler(c Config, sock string) http.Handler {
 	mux.HandleFunc("POST /_engine/run", s.run)
 	mux.HandleFunc("GET /_engine/pty", s.pty)
 	mux.HandleFunc("GET /_engine/projects", s.listProjects)
+	mux.HandleFunc("GET /_engine/projects/{name}/files", s.listFiles)
 	mux.HandleFunc("GET /_engine/projects/{name}/file", s.readFile)
 	mux.HandleFunc("PUT /_engine/projects/{name}/file", s.writeFile)
 	mux.HandleFunc("DELETE /_engine/projects/{name}", s.deleteProject)

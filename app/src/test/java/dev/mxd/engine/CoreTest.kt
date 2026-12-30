@@ -162,6 +162,39 @@ class CoreTest {
         assertNotNull(needs("    image: x\n    deploy:\n      resources:\n        reservations:\n          devices:\n            - driver: nvidia\n").problem)
     }
 
+    @Test fun changesOneSettingAndKeepsTheRest() {
+        val d = "${'$'}"
+        val text = "# Web\n# The name\nNAME=shop # shown\n\nexport PASS='a${d}b#c'\nURL=\"http://${d}{NAME}/\\\"x\"\nEMPTY=\nCERT=\"one\nPASS=no\"\n#OFF=1\nNAME2 = x\r\nLAST=y"
+        val e = EnvFile(text)
+        assertEquals(listOf("NAME", "PASS", "URL", "EMPTY", "CERT", "NAME2", "LAST"), e.entries.map { it.key })
+        assertEquals(listOf("shop", "a${d}b#c", "http://${d}{NAME}/\"x", "", "one\nPASS=no", "x", "y"), e.entries.map { it.value })
+        assertEquals("Web The name", e["NAME"]!!.note)
+        assertEquals(listOf("URL"), e.entries.filter { it.linked }.map { it.key })
+        assertEquals(text.replace("NAME=shop #", "NAME='my shop' #"), e.set("NAME", "my shop"))
+        assertEquals(text.replace("NAME2 = x", "NAME2 = z"), e.set("NAME2", "z"))
+        assertEquals(text, e.set("PASS", "a${d}b#c"))
+        assertEquals("$text\nNEW=1\n", e.set("NEW", "1"))
+        assertEquals(text.replace("EMPTY=\n", ""), e.remove("EMPTY"))
+        assertEquals("$text\n", EnvFile(e.set("NEW", "1")).remove("NEW"))
+        for (v in listOf("", "a b", " x ", "p${d}w", "${d}{X}", "it's", "a\\b", "say \"hi\"", "#1", "a #b", "l1\nl2", "\\n", "'\"\\${d}x", "ü€")) for (k in listOf("NAME", "PASS", "URL", "EMPTY", "NEW")) {
+            val after = EnvFile(e.set(k, v))
+            assertEquals("$k to $v", v, after[k]!!.value)
+            assertFalse(v, after[k]!!.linked)
+            assertEquals(e.entries.filter { it.key != k }.map { it.value }, after.entries.filter { it.key != k }.map { it.value })
+        }
+        val linked = EnvFile(e.set("URL", "https://${d}{NAME} \"a\"", linked = true))["URL"]!!
+        assertEquals("https://${d}{NAME} \"a\"" to true, linked.value to linked.linked)
+    }
+
+    @Test fun findsTheSettingsAComposeFileAsksFor() {
+        val d = "${'$'}"
+        val file = "# ${d}{OLD}\nimage: x:${d}{TAG:-1.2}\na: ${d}PLAIN\nb: ${d}${d}NOT\nc: ${d}{TAG}\nd: ${d}{MUST:?set it}\ne: ${d}{HOME}/x\nf: ${d}{ON:+yes}\n"
+        assertEquals(listOf(EnvFile.Companion.Wanted("TAG", "1.2", null), EnvFile.Companion.Wanted("PLAIN", "", null), EnvFile.Companion.Wanted("MUST", "", "set it"), EnvFile.Companion.Wanted("ON", "", null)), EnvFile.wanted(file))
+        assertTrue(listOf("DB_PASSWORD", "API_KEY", "JWT_SECRET", "SALT").all(EnvFile::isSecret))
+        assertFalse(listOf("KEYCLOAK_URL", "PORT", "MONKEY").any(EnvFile::isSecret))
+        assertTrue(listOf(".env", "a/stack.env", ".env.local").all(EnvFile::isEnv)); assertFalse(EnvFile.isEnv("a/environment.yml"))
+    }
+
     @Test fun takesImageNamesApart() {
         assertEquals(Triple("docker.io", "library/nginx", "latest"), Finder.split("nginx"))
         assertEquals(Triple("docker.io", "louislam/uptime-kuma", "2"), Finder.split("louislam/uptime-kuma:2"))

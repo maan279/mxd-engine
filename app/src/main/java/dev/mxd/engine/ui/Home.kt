@@ -58,14 +58,11 @@ private fun size(bytes: Long) = Formatter.formatShortFileSize(LocalContext.curre
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(m: Model, state: EngineState.Running) {
-    var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    var draft by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<String?>(null) }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val ports by m.engine.ports.collectAsState()
-    editing?.let { name -> Editor(m, name, draft) { editing = null; draft = null }; return }
 
     val groups = groups(m.projects, m.containers)
     val hues = hueIndexes(groups.map { it.key })
@@ -79,12 +76,12 @@ internal fun HomeScreen(m: Model, state: EngineState.Running) {
         item { LoadBar(m, groups, hues, state) }
         if (m.loaded && groups.isEmpty()) item { Empty(m) { adding = true } }
         items(groups, key = { it.key + (it.project == null) }) { g ->
-            GroupRow(m, g, hue(hues.getValue(g.key)), open == g.key, ports, { open = if (open == g.key) null else g.key }, { editing = it }, { shown = it.id })
+            GroupRow(m, g, hue(hues.getValue(g.key)), open == g.key, ports, { open = if (open == g.key) null else g.key }, { shown = it.id })
         }
     }
     m.containers.firstOrNull { it.id == shown }?.let { c -> ContainerSheet(m, c, ports.filter { it.container == c.name }) { shown = null } }
     if (adding) AddSheet(m, { adding = false }) { adding = false; creating = true }
-    if (creating) NewProject(m.projects, { creating = false }) { n, text -> creating = false; draft = text; editing = n }
+    if (creating) NewProject(m.projects, { creating = false }) { n, text -> creating = false; m.edit(n, mapOf("compose.yaml" to text)) }
 }
 
 /** The phone's memory as one bar: a section for each project, then the phone's own use, then what is free. */
@@ -133,7 +130,7 @@ private fun Empty(m: Model, onAdd: () -> Unit) = Column(Modifier.padding(horizon
 @Composable
 private fun GroupRow(
     m: Model, g: Group, color: Color, open: Boolean, ports: List<PublishedPort>,
-    onToggle: () -> Unit, onEdit: (String) -> Unit, onContainer: (Container) -> Unit,
+    onToggle: () -> Unit, onContainer: (Container) -> Unit,
 ) {
     val single = g.containers.singleOrNull().takeIf { g.project == null }
     val memory = g.containers.sumOf { m.usage[it.id]?.memory ?: 0L }
@@ -166,7 +163,7 @@ private fun GroupRow(
         if (g.project != null) AnimatedVisibility(open) {
             Column(Modifier.padding(bottom = 10.dp)) {
                 g.containers.forEach { ContainerLine(m, g.project, it, color, ports) { onContainer(it) } }
-                ProjectActions(m, g.project, g.containers, ports, onEdit)
+                ProjectActions(m, g.project, g.containers, ports)
             }
         }
     }
@@ -196,7 +193,7 @@ internal fun cpuText(percent: Float) = when {
 }
 
 @Composable
-private fun ProjectActions(m: Model, p: String, mine: List<Container>, ports: List<PublishedPort>, onEdit: (String) -> Unit) {
+private fun ProjectActions(m: Model, p: String, mine: List<Container>, ports: List<PublishedPort>) {
     val context = LocalContext.current
     var more by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
@@ -210,7 +207,7 @@ private fun ProjectActions(m: Model, p: String, mine: List<Container>, ports: Li
         Box {
             IconButton(onClick = { more = true }) { Icon(Icons.Outlined.MoreVert, "More for $p") }
             DropdownMenu(more, { more = false }) {
-                DropdownMenuItem({ Text("Edit") }, { more = false; onEdit(p) }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
+                DropdownMenuItem({ Text("Edit") }, { more = false; m.edit(p) }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
                 DropdownMenuItem({ Text("Update") }, { more = false; m.updateProject(p) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) })
                 DropdownMenuItem({ Text("Delete") }, { more = false; delete = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null) })
             }

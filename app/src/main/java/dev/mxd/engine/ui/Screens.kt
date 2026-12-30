@@ -77,13 +77,14 @@ fun MainScreen(m: Model) {
     val snack = remember { SnackbarHostState() }
     // Keeps what each tab shows, such as an opened project or how far a list was scrolled.
     val pages = rememberSaveableStateHolder()
+    val editing = m.editing.takeIf { running }
     val browsing = running && m.browsing
     LaunchedEffect(running) { if (running) m.poll() else m.reset() }
     LaunchedEffect(m.message) { m.message?.let { snack.showSnackbar(it); m.message = null } }
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            if (!browsing) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+            if (!browsing && editing == null) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
                         selected = m.tab == t, onClick = { m.tab = t }, icon = { Icon(t.icon, null) },
@@ -95,6 +96,7 @@ fun MainScreen(m: Model) {
     ) { pad ->
         Box(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) {
             when {
+                editing != null -> EditScreen(m, editing)
                 browsing -> pages.SaveableStateProvider("browse") { BrowseScreen(m) }
                 m.tab == Tab.Engine -> pages.SaveableStateProvider("Engine") { EngineScreen(m, state) }
                 !running -> StartScreen(m, state)
@@ -218,24 +220,6 @@ internal fun NewProject(existing: List<String>, onDismiss: () -> Unit, onCreate:
         confirmButton = { TextButton(onClick = { onCreate(clean, templates[pick].second) }, enabled = name.isNotBlank() && clean !in existing) { Text("Create") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
-}
-
-@Composable
-internal fun Editor(m: Model, name: String, draft: String?, env: String? = null, onClose: () -> Unit) {
-    var text by rememberSaveable(name) { mutableStateOf(draft) }
-    LaunchedEffect(name) { if (text == null) text = m.readProject(name) }
-    androidx.activity.compose.BackHandler(onBack = onClose)
-    Column(Modifier.fillMaxSize()) {
-        Title(name) { IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close") } }
-        OutlinedTextField(
-            text ?: "", { text = it }, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), enabled = text != null,
-            label = { Text("compose.yaml") }, textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
-        )
-        Row(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { m.saveProject(name, text!!, false, env); onClose() }, Modifier.weight(1f), enabled = text != null) { Text("Save") }
-            Button(onClick = { m.saveProject(name, text!!, true, env); onClose() }, Modifier.weight(1f), enabled = text != null) { Text("Save and start") }
-        }
-    }
 }
 
 @Composable

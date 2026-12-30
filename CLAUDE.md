@@ -73,9 +73,11 @@ App (Kotlin, Compose)
 | `engine/agent/share.go` | Shows the one phone folder the owner picked to containers, as `/phone` |
 | `engine/agent/users.go` | Answers some kernel calls for containers: connections of users that Android's traffic filter blocks, signals, and "am I process 1" |
 | `engine/agent/stats.go` | Live memory and processor use of each container, read from the control groups |
+| `engine/agent/files.go` | Lists, reads and saves the files of a project. Saves in place, because a container that mounts one file keeps the old one when it is replaced |
 | `engine/agent/volumes.go` | Lists volumes, and backs up and restores them as `.tar.gz`. Containers that use one are stopped meanwhile |
 | `app/.../core/Catalog.kt` | The online part of the store: community catalogs, Docker Hub search, and turning an entry into a project |
 | `app/.../core/Finder.kt`, `ui/Browse.kt` | The Browse page, and the checks that keep out what can't run |
+| `app/.../core/EnvFile.kt`, `ui/Edit.kt` | The project editor: settings as a form, all other files as text |
 | `app/.../ui/Storage.kt` | Volumes and networks screens |
 | `engine/rootfs/etc/zsh/zshrc`, `usr/lib/mxd/splash` | The terminal's look. Containers get theirs from `assets/tools/common/` |
 | `engine/agent/runc.go` | **The masking layer for containers** |
@@ -213,7 +215,6 @@ bash scripts/debug.sh
 - Done on 2026-12-30: phone folder, tool store, image import, live processor and memory use, s6-overlay images. Still open: tell the user why when a systemd image is started.
 - If the helper in `users.go` ever ends, running containers lose the calls it answers until they restart. Find a way to hand its lines over.
 - More tools for the store. n8n, Uptime Kuma and Gitea are still simple templates under New project.
-- Several files per project, and `.env` editing.
 - An optional memory limit for the whole engine, so heavy containers can't push other apps out.
 - Update Docker without a new APK, falling back to the old version if the new one doesn't start.
 - A weekly GitHub build that picks up new Docker releases.
