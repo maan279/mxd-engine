@@ -31,7 +31,7 @@
     "id": "kali",
     "name": "Kali Linux",
     "summary": "A Kali shell with nmap, git and Python. Install more with apt. Only test systems that are yours or that you may test.",
-    "size": "1 GB",
+    "size": "750 MB",
     "memory": "50 MB",
     "port": 0,
     "secrets": {},
