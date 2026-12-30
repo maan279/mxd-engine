@@ -4,14 +4,18 @@ You are working on the owner's phone, in Termux, with root available through `su
 
 ## Goal
 
-An open source Android app that runs real Docker with Compose, fully supported, and lets the user run any tool. The engine installs or updates whatever a tool needs. It should combine what similar apps do well and fill their gaps. It must work without root on Android 12 and up; root may only make it better.
+An open source Android app that runs real Docker with Compose, fully supported, and lets the user run any tool. The engine installs or updates whatever a tool needs. It should combine what similar apps do well and fill their gaps. It is **only for rooted phones**, Android 12 and up. The owner decided this on 2026-12-30: there is no version without root and no virtual machine.
+
+It must run on the kernel the phone already has. The owner doesn't want a custom kernel, because it could brick the phone.
 
 The name is **MXD Engine**. Never call the app "Docker": that is a trademark.
 
 ## Rules
 
-- **Ask the owner first**, every time, before: flashing or patching any partition, loading a kernel module, installing a Magisk or KernelSU module, changing a system setting, restarting the phone, or deleting the app's data (`pm clear`, uninstalling, or removing `data.img`).
+- **Never flash a kernel**, and don't suggest it as the fix for a problem here.
+- **Ask the owner first**, every time, before: changing any partition, loading a kernel module, installing a Magisk or KernelSU module, changing a system setting (`settings put`, `setprop`, `sysctl`, anything in `/proc/sys` outside the engine), restarting the phone, or deleting the app's data (`pm clear`, uninstalling, or removing `data.img`).
 - Reading is fine without asking: logs, `getprop`, `/proc`, the app's files.
+- The app must leave the phone as it found it. Everything the engine sets up lives in its own namespaces, its own control group and its own folder. Keep it that way. See "What touches the phone" below.
 - Never commit keys, tokens or anything from `~/mxd-engine-keys`. Never print the engine token in a commit, issue or log you share.
 - Say what you tested and what you didn't. "It compiles" is not "it works".
 - After changing Kotlin run the unit tests. After changing `engine/agent` run `go vet . && go test .` there.
@@ -29,68 +33,105 @@ From the owner's own output on 2026-12-30:
 | Kernel | `6.12.38-android16-5-gb575a0b6e647-ab14355190-4k` |
 | Memory | 7.5 GB, about 2.2 GB available |
 | Free storage | 88 GB |
-| `/dev/kvm` | does not exist, and the hypervisor properties are empty |
 | Off in the kernel | `PID_NS`, `USER_NS`, `CGROUP_PIDS`, `CGROUP_DEVICE`, `BRIDGE_NETFILTER` |
 | On in the kernel | `NAMESPACES`, `NET_NS`, `MEMCG`, `OVERLAY_FS`, `VETH`, `BRIDGE`, `NF_NAT` |
 
-Without `PID_NS` and `CGROUP_DEVICE`, Docker can't run on the phone's own kernel, even as root. So the engine is a virtual machine, and on this phone it runs by software emulation.
+Google's public settings for the same kernel version also leave out `SYSVIPC`, `IPC_NS`, `POSIX_MQUEUE`, the `addrtype` firewall match and `SQUASHFS`. The phone's maker may have changed some of that. `scripts/debug.sh` shows what is really missing.
 
 ## How it works
 
 ```
 App (Kotlin, Compose)
-  EngineService  starts libqemu.so as a child process, watches it, forwards ports
-     | QMP socket: files/engine/qmp.sock        | HTTP 127.0.0.1:23750 + bearer token
-     v                                          v
-  QEMU  ->  Linux VM:  mxd-agent (Go)  ->  /var/run/docker.sock  ->  official dockerd
+  EngineService: su -c "libmxd.so native start DIR", then HTTP to 127.0.0.1:23750 with a token
+        |
+  libmxd.so as root, in a private mount namespace ("the phone side")
+        |- loop devices: system.img (read-only) and data.img
+        |- slirp4netns: carries the engine's outgoing traffic as ordinary connections
+        |- forwarder:   carries the API and published ports in
+        v
+  The engine's system: own root, mounts, network, name and control group; same kernel
+        dockerd (official)  <-  mxd-agent socket (drops limits the kernel can't do)  <-  mxd-agent (API)
+           |- "runc"     our wrapper edits each container's settings, then starts the real runc
+           |- "iptables" our wrapper skips rules the kernel can't hold, then runs the real one
 ```
 
 | Path | What it is |
 | --- | --- |
-| `app/.../core/EngineService.kt` | Start, wait for Docker, port forwards, clean stop |
-| `app/.../core/QemuCommand.kt` | The QEMU command line |
+| `app/.../core/Root.kt` | Everything that goes through `su` |
+| `app/.../core/EngineService.kt` | Start, wait for Docker, watch, clean stop |
+| `app/.../core/EngineFiles.kt` | Unpacks `system.img`, grows `data.img`, writes `native.json` |
 | `app/.../core/EngineApi.kt` | HTTP client, streamed commands, terminal connection |
 | `app/.../core/RunInput.kt` | Turns an image name, pasted command or link into an action |
 | `app/.../ui/` | Screens, and a small terminal emulator written for this app |
-| `engine/Dockerfile`, `engine/rootfs/` | The VM's system: the official `docker:29-dind` image plus our boot scripts |
-| `engine/agent/` | The only process the app talks to. `/_engine/...` is ours, everything else goes to the Docker API |
-| `engine/build.sh` | Makes `kernel`, `system.img` and `version`. Needs Docker, so it runs on GitHub, not on the phone |
-| `tools/fetch-qemu.py` | Takes QEMU and only the libraries it needs from Termux's packages |
-| `engine/tests/run.sh` | The Docker and Compose checks, run inside the VM |
+| `engine/agent/native.go` | The phone side: checks, mounts, namespaces, start and stop |
+| `engine/agent/forward.go` | Published ports, DNS and sharing changes while running |
+| `engine/agent/runc.go` | **The masking layer for containers** |
+| `engine/agent/filter.go` | Drops limits Android keeps for itself from Docker API calls |
+| `engine/agent/server.go` | `/_engine/...` is ours, everything else goes to the Docker API |
+| `engine/shim/sysvshm.c` | Shared memory calls for programs like PostgreSQL, loaded into containers |
+| `engine/rootfs/usr/lib/mxd/` | `storage` prepares the disk, `init` runs the services, `bin/` holds the wrappers |
+| `engine/Dockerfile`, `engine/build.sh` | The system image, from the official `docker:29-dind`. Needs Docker, so it is built on GitHub |
+| `engine/tests/run.sh` | The Docker and Compose checks, run inside the engine |
+| `engine/tests/phone/` | A virtual phone with Google's kernel, to run those checks without a real one |
 
-Files on the phone, in `/data/user/0/dev.mxd.engine/files/engine`: `system.img` (read-only system), `data.img` (the user's containers and files, sparse), `config.img` (token and DNS, written on every start), `qemu.log`, `console.log`.
+One Go program does all jobs. It is `libmxd.so` in the APK, because Android only unpacks files with such names, and `mxd-agent` and `runc` in the system image.
+
+Files on the phone, in `/data/user/0/dev.mxd.engine/files/engine`: `system.img`, `data.img` (the user's containers and files; sparse), `native.json` (token, DNS, sharing), `engine.log`.
+
+### What the masking layer does
+
+Every part checks the kernel first. On a kernel that has the feature, nothing is changed.
+
+| Missing | What happens instead |
+| --- | --- |
+| PID namespaces | The container shares the process list. `/proc` hides processes that aren't its own (`hidepid=2`). A seccomp rule refuses `kill(-1)`, which would signal the whole phone. When the container ends, containerd ends everything in its control group |
+| IPC namespaces, System V memory, message queues | The namespace and the `mqueue` mount are left out. `libsysvshm.so` provides `shmget` and friends on top of `/dev/shm` |
+| User namespaces | Left out. Docker doesn't use them by default |
+| `pids`, `cpu` and other control groups Android keeps | The limit is dropped before Docker sees it, because Docker would refuse the container |
+| `addrtype` firewall match | Docker's rule is skipped. `docker-proxy` serves published ports anyway |
+
+Restarting, loading kernel modules and `kexec` are refused for every container, privileged ones too.
+
+Known limits, also in `README.md`: images that must be process 1 (s6-overlay, linuxserver.io, systemd) don't work; System V semaphores and message queues don't exist; the shared memory library isn't loaded into statically linked programs or PC (amd64) images; IPv6 inside the engine has no address translation. Isolation is weaker than on a PC.
+
+### What touches the phone
+
+While the engine runs: a control group `/sys/fs/cgroup/mxd`, two loop devices, one listening port per published port, and three `binfmt_misc` entries named `mxd-qemu-*`. Those entries let the kernel start PC programs, and are the only part the whole phone can notice. All of it is removed on a clean stop. After a crash the control group and the entries stay until the next start or a phone restart, and do nothing.
 
 ### Decisions and reasons
 
-- **VM, not proot or chroot.** Only a real kernel gives full Docker: bridge networks, limits, builds, privileged containers.
-- **System image separate from the data disk.** App updates replace the system. Containers, `/root` and `/data` survive. Packages the user added are reinstalled in the background after an update.
-- **Emulated core is `cortex-a76`, not `max`.** `max` adds pointer signing, which is slow to emulate.
-- **KVM is used only if the app can open `/dev/kvm`.** This path has never been tested.
-- **The agent needs a 256-bit token.** Any app on a phone can reach `127.0.0.1`, and Docker access is full control of the VM. The Docker API is never shared on the network, only published ports are.
-- **Ports below 1024 move up by 10000** (80 becomes 10080), because Android doesn't let apps open them.
-- **DNS servers come from Android.** Android has no `resolv.conf`, so QEMU's built-in DNS doesn't work there.
-- **Library names.** Android only unpacks `lib*.so` from an APK, so `libz.so.1` is renamed `libz_1.so` in place, at the same length.
+- **Own network plus `slirp4netns`, not Android's network.** Docker rewrites firewall rules and turns on routing. On Android's network that could break mobile data, VPNs and hotspot. It costs some network speed.
+- **`pivot_root`, then the phone's files are detached.** Even a privileged container finds no path to Android's files. `/dev` holds only harmless devices, so the phone's partitions are not offered.
+- **ext4 for both images.** Android kernels lack squashfs. Docker's storage also can't sit directly on the phone's f2fs data partition, because overlay refuses folders that ignore case.
+- **System image separate from the data disk.** App updates replace the system. Containers, `/root` and `/data` survive. Packages the user added are reinstalled in the background.
+- **The engine stops when its input closes.** If Android kills the app, the pipe closes and containers stop cleanly instead of running unseen.
+- **The API needs a 256-bit token.** Any app can reach `127.0.0.1`, and Docker access here is root access. The Docker API is never shared on the network, only published ports are.
+- **DNS comes from Android** and follows network changes. The app writes it to `native.json`, and the forwarder passes it to `slirp4netns`.
 - **License GPL-3.0.** Don't copy code from Podroid: it is listed as GPL-2.0.
+
+- **One name in dockerd is changed** on kernels without PID namespaces, at the first start (`engine/agent/dockerd.go`). Docker's builder looks at `/proc/N/ns/pid` and refuses to start without it. The copy looks at another file of the same kind. Everything else is Docker's official build. If a new Docker version drops that lookup, the official file is used as it is.
 
 ## What was tested, and what wasn't
 
-Tested on a cloud PC on 2026-12-30, with the engine emulated by the PC build of QEMU 8.2:
+Tested on 2026-12-30 in a virtual phone (`engine/tests/phone/`): Google's own Android 16 kernel, version 6.12.38, built from `android16-6.12-2025-09` with Google's settings for everything that matters here, and control groups split the way Android does it. It is emulated on a PC, so its speed says nothing about the phone.
 
-- Docker 29.10.2 and Compose 5.8.1 start in 33 to 49 seconds.
-- All 26 checks in `engine/tests/run.sh` pass: build, health checks, networks, volumes, secrets, configs, limits, profiles, scaling, restart policy, privileged, host network and PC (amd64) images.
-- A missing command is installed and then run.
-- Clean stop, start again and a simulated system update keep containers and `/root`.
-- The app's API client, screens and terminal, driven against that running engine (`LiveScreensTest`), in a simulated Android 16.
-- Termux's Android build of QEMU 11.1.4, as packaged here, runs against real Android system libraries, starts the engine's kernel, and accepts the port commands. It was too slow there to reach Docker.
+- Docker 29.10.2 and Compose 5.8.1 start directly on that kernel.
+- `engine/tests/run.sh`: every check that applies passes. That covers builds, health checks, networks, volumes, secrets, configs, the memory limit, profiles, scaling, restart policy, privileged containers, host network and PC (amd64) images. The processor and process-count limits are skipped, because Android keeps those.
+- PostgreSQL 18 starts and answers, both its Alpine and its Debian image.
+- A container can't see other processes, can't signal everything, and leaves no process behind when it is removed.
+- After a stop, no process, mount, loop device, control group, port or `binfmt_misc` entry is left. Images are still there after starting again.
+- Changed DNS servers and the sharing switch reach a running engine. The engine stops cleanly when the app's side goes away.
+- The app's screens, API client and terminal, driven against that engine (`LiveScreensTest`).
+- Unit tests for the agent and the app. The APK builds.
 
 **Not tested at all:**
 
-- The app on any real phone, including starting QEMU from the app under Android's own restrictions.
+- Any real phone. In particular `su` from the app, SELinux, and what Infinix changed in the kernel.
 - `EngineService`, the notification, start on boot, background limits, touch and keyboard input in the terminal.
+- Android's own network rules together with the engine's traffic, and changes between Wi-Fi and mobile data.
 - The GitHub workflow. Expect to fix something on its first run.
-- Speed on the Note 40.
-- KVM, Android 12 to 15, and other phones.
-- Reinstalling the user's packages after a system update.
+- Android 12 to 15 and other kernels, KernelSU and APatch.
+- Reinstalling the user's packages after a system update, in this version.
 
 ## Building
 
@@ -106,7 +147,7 @@ The Android Gradle Plugin here is 9.5.3 and needs Gradle 9, not the 8.7 that Mas
 
 To build a full APK on the phone, run `tools/get-engine.sh` first. It downloads the engine that GitHub built.
 
-`gh workflow run build.yml` also boots the engine on GitHub and runs all the Docker checks. Do that after changing anything in `engine/`.
+`gh workflow run build.yml` also runs all Docker checks in the virtual phone. Do that after changing anything in `engine/`. The first run builds the test kernel and is slow.
 
 ## Debugging on the phone
 
@@ -114,66 +155,45 @@ To build a full APK on the phone, run `tools/get-engine.sh` first. It downloads 
 bash scripts/debug.sh
 ```
 
+`engine.log` shows the start step by step. A line with `FATAL` says why it stopped; the app shows the same text. To see more, stop the engine in the app and start it by hand, as root, with `libmxd.so native start /data/user/0/dev.mxd.engine/files/engine`. Without the app's input pipe, set `stopWithStdin` to false in `native.json` or keep standard input open.
+
 | Sign | Likely cause |
 | --- | --- |
-| `Permission denied` starting libqemu | The library wasn't unpacked. Check `useLegacyPackaging` and `ls $(pm path ...)/lib` |
-| `library ... not found` in `qemu.log` | A renamed library is missing. Check `tools/fetch-qemu.py` output |
-| Exit code 159, or `SIGSYS` in logcat | QEMU used a system call Android blocks for apps. Find which, then turn off the feature that uses it |
-| Exit code 137 or 9 | Android killed it. Lower the memory, turn off battery limits, or see the phantom process limit |
-| `console.log` stops at `preparing storage` | Slow first format, or `data.img` trouble |
-| `console.log` is fine but the app waits | The agent. Inside the VM look at `/data/log/agent.log` and `/data/log/dockerd.log` |
+| "Root access was refused" | The root manager's list, or its question was missed. KernelSU doesn't ask: the owner must allow the app there |
+| `native check` lists something under `missing` | The kernel really can't run this. Look for another way before giving up |
+| `cannot join a control group` | Another program manages `/sys/fs/cgroup`. Look at its mount options and `cgroup.subtree_control` |
+| `Permission denied` although root | SELinux. Look for `avc: denied` and which domain `su` runs in. Don't turn SELinux off |
+| No internet in the engine | `slirp4netns` lines in `engine.log`. Then try `nslookup` and `curl` from the app's terminal |
+| Some containers lose internet when the phone sleeps | Android filters traffic per user number in its own BPF programs, and may apply that to programs with a user number of 10000 or more, such as `nobody`. Compare with the same container as root |
+| A container can't start: `runc` or `OCI runtime` error | The masking layer. The bundle's `config.json` is in `/run/docker/containerd/daemon/io.containerd.runtime.v2.task/moby/ID/` |
+| A container complains about process 1 | One of the known limits |
+| Exit code 137 | Killed for memory. See `dmesg` |
 
 ## Work left, in order
 
 ### Phase 1: make it work on this phone
 
 1. The GitHub build passes and the APK installs.
-2. The engine starts from the app and reaches "Running". Record how long the first and second start take.
-3. `nginx` runs, and its port opens in the phone's browser.
-4. A project from a template starts, stops and is deleted.
-5. The terminal works with the owner's keyboard: typing, backspace, Ctrl+C, arrows, paste, `nano`, `htop` (which should install itself).
-6. The engine survives 30 minutes with the screen off. If Android kills it, find out why with `scripts/debug.sh`.
-7. Stop, start again: containers and files are still there.
-8. Run `engine/tests/drive.py http://127.0.0.1:23750 TOKEN`. Take the token from the app's "Copy setup commands".
-9. Try 1, 2, 4 and 6 cores, and compare the time of the same command. Set the best default for this phone's two fast and six small cores.
+2. `scripts/debug.sh` shows what this kernel lacks. Write it in `PROGRESS.md`.
+3. The engine starts from the app and reaches "Running". Record how long the first and second start take.
+4. `nginx` runs, and its port opens in the phone's browser. Port 80 works too.
+5. A project from a template starts, stops and is deleted.
+6. The terminal works with the owner's keyboard: typing, backspace, Ctrl+C, arrows, paste, `nano`, `htop` (which should install itself).
+7. Run `engine/tests/drive.py http://127.0.0.1:23750 TOKEN`. Take the token from the app's "Copy setup commands".
+8. The engine survives 30 minutes with the screen off, and a change from Wi-Fi to mobile data.
+9. Stop, start again: containers and files are still there. After the stop, no engine process, loop device, `mxd` control group or `mxd-` entry is left.
+10. Mobile data, Wi-Fi, hotspot and any VPN of the owner work the same with the engine on and off.
+11. Swipe the app away and force-stop it: containers stop cleanly.
 
-### Phase 2: speed without a new kernel
+### Phase 2: fill the gaps other apps leave
 
-- Build QEMU ourselves with the Android NDK, with only what the VM needs. Termux's build brings about 65 MB of libraries for sound and remote displays.
-- Pin QEMU to the fast cores and compare.
-- Save the VM's state after Docker is up, so later starts are quick. Test that Docker's clock and network recover.
-
-### Phase 3: fill the gaps other apps leave
-
-- Share a phone folder with containers.
+- Share a phone folder with containers. Mount it from the phone side, and only the folder the owner picks.
+- Make images that insist on being process 1 work, or tell the user why they don't when one is started.
 - Show live CPU and memory for each container.
 - Volumes and networks screens, and backup and restore of volumes to phone storage.
 - A larger set of one-tap apps, kept as compose files in this repository.
 - Several files per project, and `.env` editing.
+- An optional memory limit for the whole engine, so heavy containers can't push other apps out.
 - Update Docker without a new APK, falling back to the old version if the new one doesn't start.
 - A weekly GitHub build that picks up new Docker releases.
-
-### Phase 4: root Turbo mode (optional, risky)
-
-Aim: run dockerd on the phone's own kernel, which would remove emulation. The dashboard can stay as it is, because it only needs the Docker API.
-
-What published sources say (2026-12-30, nothing tried on this phone):
-
-- A plain Magisk module can't switch on kernel options that were left out of the build. It can only load extra modules after a restart.
-- **Kernel route, the better one.** `github.com/riza220201/infinix-hot-60-pro-kernel` is for another MT6789 phone, and its stock modules carry this phone's exact build id (`gb575a0b6e647-ab14355190`). Its README says it booted there and on other MT6789 phones with 6.12. It doesn't list container options, so ours must add them. Build from `android16-6.12-2025-09`; the newer LTS branch broke vendor modules there.
-- **Module route.** `github.com/YueZh-Sec/droidspaces-lkm` covers android16-6.12, but is a pre-release. Its docs say Docker works only with host networking, and that it can stop a phone from booting.
-- Droidspaces' docs say `SYSVIPC`, `IPC_NS` and `POSIX_MQUEUE` need kABI patches, and that `CGROUP_PIDS` and `CFS_BANDWIDTH` should stay off unless every module is rebuilt.
-- KVM needs the bootloader's help, so a module or a new kernel isn't expected to add it. Whether `/dev/gzvm` exists on this phone hasn't been checked. Checking is read-only.
-
-Steps, and stop at any that fails:
-
-1. Finish phases 1 and 2 first. Turbo mode may turn out not to be needed.
-2. Check those sources again. They may have changed.
-3. Find the active slot and which partition holds the kernel (`boot` or `init_boot`). Read only.
-4. **Ask the owner.** Then back up `boot`, `init_boot`, `vendor_boot` and `vbmeta` from both slots with `dd`, check each copy's SHA-256 against the partition, and have the owner copy them **off the phone**.
-5. Confirm the owner has a computer with working fastboot and knows how to restore the backup. **Without that, stop here.**
-6. Build the kernel on GitHub in its own repository. Compare its module list and symbol versions with the stock kernel before anything else.
-7. **Ask again.** Prefer starting it once with `fastboot boot`, if the phone supports that, before flashing anything.
-8. Only after it has run well: add a second engine to the app that starts the official static dockerd through `su`, and let the user choose.
-
-Never flash a kernel that was built for another phone.
+- Faster container networking than `slirp4netns`, as long as the phone's own network stays untouched.

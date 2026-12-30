@@ -1,0 +1,39 @@
+#!/bin/sh
+# Prepares the engine's disk and puts its system together at /run/root.
+# Runs in the read-only system image. Everything the user adds (packages, settings)
+# goes to an overlay on the data disk.
+DISK=$1
+say() { echo "mxd: $*"; }
+die() { echo "FATAL $*"; exit 1; }
+if ! blkid $DISK 2>/dev/null | grep -q 'TYPE="ext4"'; then
+  # Never format a disk that holds anything we don't recognise.
+  [ "$(head -c 1048576 $DISK | tr -d '\0' | head -c 1 | wc -c)" = 0 ] || die "data disk is damaged or not ours"
+  say "preparing storage"
+  mkfs.ext4 -q -b 4096 -L mxd -m 0 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard $DISK || die "cannot prepare storage"
+else
+  e2fsck -p $DISK 2>&1
+  [ $? -ge 4 ] && { say "repairing storage"; e2fsck -y $DISK 2>&1; }
+fi
+mkdir -p /run/data /run/root
+mount -t ext4 -o noatime,discard $DISK /run/data || die "cannot open storage"
+resize2fs $DISK >/dev/null 2>&1
+
+# A new system image must not sit under an overlay made for the old one.
+# Drop the old overlay's system files, keep /root, and reinstall the user's packages later.
+want=$(cat /etc/mxd-version)
+have=$(cat /run/data/system-version 2>/dev/null)
+if [ -n "$have" ] && [ "$want" != "$have" ]; then
+  say "updating system"
+  cp /run/data/overlay/up/etc/apk/world /run/data/world.restore 2>/dev/null
+  mkdir -p /run/data/overlay-new/up
+  [ -d /run/data/overlay/up/root ] && mv /run/data/overlay/up/root /run/data/overlay-new/up/
+  rm -rf /run/data/overlay && mv /run/data/overlay-new /run/data/overlay
+fi
+mkdir -p /run/data/overlay/up /run/data/overlay/work /run/data/docker /run/data/log /run/data/projects
+echo "$want" > /run/data/system-version
+
+mount -t overlay -o lowerdir=/,upperdir=/run/data/overlay/up,workdir=/run/data/overlay/work overlay /run/root || die "cannot put the system together"
+mkdir -p /run/root/data /run/root/lower
+mount --move /run/data /run/root/data &&
+mount --bind /dev /run/root/dev &&
+mount -t proc proc /run/root/proc || die "cannot mount the system's folders"

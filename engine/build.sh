@@ -1,24 +1,29 @@
 #!/bin/sh
-# Builds the three engine files the app ships: kernel, system image, agent (inside the image).
-# Needs: docker with arm64 emulation, go, mksquashfs. Usage: engine/build.sh <output dir>
+# Builds the engine files the app ships: the system image and the starter program.
+# Needs: docker with arm64 emulation, go, aarch64-linux-gnu-gcc.
+# Usage: engine/build.sh [output dir], by default the app itself.
 set -eu
-OUT=$(mkdir -p "$1" && cd "$1" && pwd)
+OUT=${1:-$(dirname "$0")/../app/src/main}
+mkdir -p "$OUT/assets/engine" "$OUT/jniLibs/arm64-v8a"
+OUT=$(cd "$OUT" && pwd)
 cd "$(dirname "$0")"
-KERNEL_IMAGE=${KERNEL_IMAGE:-linuxkit/kernel:6.12.59}
 DOCKER_IMAGE=${DOCKER_IMAGE:-docker:29-dind}
 mkdir -p build
 (cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '-s -w' -o ../build/mxd-agent .)
+aarch64-linux-gnu-gcc -O2 -Wall -Werror -shared -fPIC -nostdlib -ffreestanding -fvisibility=hidden -fno-stack-protector \
+  -mno-outline-atomics -Wl,-soname,libsysvshm.so -Wl,-z,max-page-size=16384 -s -o build/libsysvshm.so shim/sysvshm.c
 docker pull -q --platform linux/arm64 "$DOCKER_IMAGE" >/dev/null
-# Changes whenever our files or the official Docker image change; the VM uses it to notice updates.
-v=$( { find rootfs Dockerfile agent -type f | sort | xargs cat; docker image inspect -f '{{.Id}}' "$DOCKER_IMAGE"; } | sha256sum | cut -c1-12)
+# Changes whenever our files or the official Docker image change; the engine uses it to notice updates.
+v=$( { find rootfs Dockerfile agent shim -type f | sort | xargs cat; docker image inspect -f '{{.Id}}' "$DOCKER_IMAGE"; } | sha256sum | cut -c1-12)
 docker build --platform linux/arm64 ${BUILD_FLAGS:-} --build-arg DOCKER_IMAGE="$DOCKER_IMAGE" --build-arg MXD_VERSION="$v" -t mxd-system .
 c=$(docker create --platform linux/arm64 mxd-system)
-rm -f "$OUT/system.img"
-# The archive goes straight into the image, so nothing is unpacked on the build machine.
-docker export "$c" | mksquashfs - "$OUT/system.img" -tar -root-mode 755 -comp zstd -Xcompression-level 19 -b 256K -noappend -quiet -no-progress
+# ext4, because every Android kernel can open it. The files are unpacked inside a container, never on this machine.
+docker export "$c" | docker run --rm -i --platform linux/arm64 -v "$OUT/assets/engine:/out" --entrypoint sh mxd-system -euc '
+  mkdir /tmp/r; tar -x -C /tmp/r; mkdir -p /tmp/r/lower /tmp/r/data
+  mb=$(( $(du -sm /tmp/r | cut -f1) * 112 / 100 + 24 ))
+  rm -f /out/system.img
+  mke2fs -q -t ext4 -b 4096 -L mxd-system -m 0 -O ^has_journal,^resize_inode -N $(( $(find /tmp/r | wc -l) + 200 )) -d /tmp/r /out/system.img ${mb}M'
 docker rm "$c" >/dev/null
-c=$(docker create --platform linux/arm64 "$KERNEL_IMAGE" /none)
-docker cp -q "$c:/kernel" "$OUT/kernel"
-docker rm "$c" >/dev/null
-echo "$v" > "$OUT/version"
-ls -l "$OUT"
+cp build/mxd-agent "$OUT/jniLibs/arm64-v8a/libmxd.so"
+echo "$v" > "$OUT/assets/engine/version"
+ls -l "$OUT/assets/engine" "$OUT/jniLibs/arm64-v8a"

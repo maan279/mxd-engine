@@ -4,6 +4,8 @@ cd "$(dirname "$0")/stack" || exit 2
 bad=0
 t() { n=$1; shift; if out=$("$@" 2>&1); then echo "PASS $n"; else echo "FAIL $n: $(echo "$out" | tail -4)"; bad=$((bad+1)); fi; }
 has() { want=$1; shift; "$@" 2>&1 | grep -q -- "$want"; }
+# Android keeps some control groups for itself, and then the limit can't exist. Not a failure.
+if_has() { c=$1; shift; if grep -qw "$c" /sys/fs/cgroup/cgroup.controllers; then t "$@"; else echo "SKIP $1: the phone keeps the $c controller"; fi; }
 dc="docker compose"
 t "config is valid" $dc config -q
 t "up with build, health checks and ordering" $dc up -d --build --quiet-pull
@@ -14,9 +16,9 @@ t "published TCP port" has "built for mxd" wget -qO- http://127.0.0.1:8088/
 t "configs" has "config ok" wget -qO- http://127.0.0.1:8088/config.txt
 t "secrets" has s3cret $dc exec -T web cat /run/secrets/key
 t "environment substitution" has MODE=test $dc exec -T web env
-t "memory limit" has 67108864 $dc exec -T web cat /sys/fs/cgroup/memory.max
-t "cpu limit" has "50000 100000" $dc exec -T web cat /sys/fs/cgroup/cpu.max
-t "process limit" has "^50$" $dc exec -T web cat /sys/fs/cgroup/pids.max
+if_has memory "memory limit" has 67108864 $dc exec -T web cat /sys/fs/cgroup/memory.max
+if_has cpu "cpu limit" has "50000 100000" $dc exec -T web cat /sys/fs/cgroup/cpu.max
+if_has pids "process limit" has "^50$" $dc exec -T web cat /sys/fs/cgroup/pids.max
 t "internal network has no internet route" sh -c "! $dc exec -T db ip route | grep -q default"
 t "logs" has "Ready to accept" $dc logs db
 t "profiles" has "profile ran" $dc --profile extra run --rm extra
@@ -29,7 +31,15 @@ t "down removes the volume" sh -c "$dc down -v && ! docker volume inspect mxdtes
 t "bind mount" has root docker run --rm -v /etc:/h:ro busybox:stable cat /h/passwd
 t "privileged" docker run --rm --privileged busybox:stable mount -t tmpfs x /tmp
 t "restart policy restarts a crashed container" sh -c "docker run -d --name crash --restart always busybox:stable sh -c 'sleep 1; exit 1' && sleep 12; n=\$(docker inspect -f '{{.RestartCount}}' crash); docker rm -f crash; [ \$n -gt 0 ]"
-t "host network" has eth0 docker run --rm --network host busybox:stable ip addr
+t "host network" has tap0 docker run --rm --network host busybox:stable ip addr
 t "PC (amd64) image through emulation" has x86_64 docker run --rm --platform linux/amd64 alpine:3 uname -m
+
+# Things that need the masking layer when the kernel lacks PID or IPC namespaces.
+t "container can't signal every process" sh -c "docker run --rm --user 0 busybox:stable sh -c 'kill -0 -1' 2>&1 | grep -qi 'not permitted'"
+t "container can't see other processes" sh -c "[ \$(docker run --rm busybox:stable sh -c 'ls -d /proc/[0-9]* | wc -l') -lt 8 ]"
+t "stopping a container ends all its processes" sh -c "docker run -d --name kids busybox:stable sh -c 'sleep 4242 & sleep 4242' && docker rm -f kids && sleep 1 && for f in /proc/[0-9]*/cmdline; do [ \"\$(tr '\\0' ' ' < \$f 2>/dev/null)\" != 'sleep 4242 ' ] || exit 1; done"
+for tag in 18-alpine 18; do
+  t "PostgreSQL $tag" sh -c "docker rm -f pg >/dev/null 2>&1; docker run -d --name pg -e POSTGRES_PASSWORD=x postgres:$tag >/dev/null; for i in \$(seq 60); do docker exec pg psql -h 127.0.0.1 -U postgres -Atc 'select 41+1' 2>/dev/null | grep -q 42 && docker rm -fv pg && exit 0; sleep 2; done; docker logs --tail 5 pg; exit 1"
+done
 echo "failures: $bad"
 exit $bad

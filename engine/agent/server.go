@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -103,9 +104,10 @@ type Port struct {
 	Port  int    `json:"port"`
 	Proto string `json:"proto"`
 	Name  string `json:"name"`
+	Open  bool   `json:"open"` // whether the phone side could open it
 }
 
-// ports lists what the app must forward from the phone into the VM.
+// ports lists what the phone side must carry into the engine.
 func (s *server) ports(w http.ResponseWriter, _ *http.Request) {
 	var cs []struct {
 		Names []string
@@ -132,7 +134,7 @@ func (s *server) ports(w http.ResponseWriter, _ *http.Request) {
 		}
 		for _, p := range c.Ports {
 			if p.PublicPort > 0 && (p.Type == "tcp" || p.Type == "udp") && !strings.HasPrefix(p.IP, "127.") {
-				seen[p.Type+strconv.Itoa(p.PublicPort)] = Port{p.PublicPort, p.Type, name}
+				seen[p.Type+strconv.Itoa(p.PublicPort)] = Port{Port: p.PublicPort, Proto: p.Type, Name: name}
 			}
 		}
 	}
@@ -142,16 +144,29 @@ func (s *server) ports(w http.ResponseWriter, _ *http.Request) {
 		for _, p := range listeningTCP() {
 			key := "tcp" + strconv.Itoa(p)
 			if _, ok := seen[key]; !ok && strconv.Itoa(p) != own {
-				seen[key] = Port{p, "tcp", hostNet}
+				seen[key] = Port{Port: p, Proto: "tcp", Name: hostNet}
 			}
 		}
 	}
 	list := make([]Port, 0, len(seen))
+	open := openPorts()
 	for _, p := range seen {
+		p.Open = slices.Contains(open, p.key())
 		list = append(list, p)
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Port < list[j].Port })
 	writeJSON(w, list)
+}
+
+func (p Port) key() string { return fmt.Sprintf("%s/%d", p.Proto, p.Port) }
+
+// The forwarder writes down which ports it holds.
+const openPortsPath = "/data/.native/ports.json"
+
+func openPorts() (keys []string) {
+	b, _ := os.ReadFile(openPortsPath)
+	json.Unmarshal(b, &keys)
+	return
 }
 
 func listeningTCP() []int {
@@ -378,9 +393,4 @@ func (s *server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
-}
-
-func (s *server) poweroff(w http.ResponseWriter, _ *http.Request) {
-	w.WriteHeader(204)
-	go func() { time.Sleep(200 * time.Millisecond); exec.Command("poweroff").Run() }()
 }

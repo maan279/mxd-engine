@@ -22,11 +22,11 @@ class Engine(private val context: Context) {
     val dir: File get() = File(context.filesDir, "engine")
 
     internal val mutableState = MutableStateFlow<EngineState>(EngineState.Stopped)
-    internal val mutableForwards = MutableStateFlow<List<Pair<PublishedPort, Forward>>>(emptyList())
+    internal val mutablePorts = MutableStateFlow<List<PublishedPort>>(emptyList())
     val state: StateFlow<EngineState> = mutableState.asStateFlow()
 
-    /** Ports that are open on the phone right now. */
-    val forwards = mutableForwards.asStateFlow()
+    /** Ports the containers publish, and whether the phone could open them. */
+    val ports = mutablePorts.asStateFlow()
 
     fun start() {
         when (state.value) {
@@ -42,6 +42,6 @@ class Engine(private val context: Context) {
         }
     }
 
-    fun consoleLog(): String = File(dir, "console.log").takeIf { it.exists() }?.readText()?.takeLast(20_000).orEmpty()
-    fun qemuLog(): String = File(dir, "qemu.log").takeIf { it.exists() }?.readText()?.takeLast(20_000).orEmpty()
+    val logFile: File get() = File(dir, "engine.log")
+    fun log(): String = logFile.takeIf { it.exists() }?.readText()?.takeLast(20_000).orEmpty()
 }

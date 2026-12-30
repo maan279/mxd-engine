@@ -35,17 +35,16 @@ jobs:
         id: engine
         uses: actions/cache@v6
         with:
-          path: app/src/main/assets/engine
+          path: |
+            app/src/main/assets/engine
+            app/src/main/jniLibs
           key: engine-${{ hashFiles('engine/**', '!engine/tests/**') }}
       - name: Build the engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools
+          sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu
           docker run --privileged --rm tonistiigi/binfmt --install arm64
-          engine/build.sh app/src/main/assets/engine
-
-      - name: Get QEMU for Android
-        run: python3 tools/fetch-qemu.py app/src/main/jniLibs/arm64-v8a
+          engine/build.sh
 
       - name: Unpack the signing key
         env: { KEY: "${{ secrets.KEYSTORE_BASE64 }}" }
@@ -71,22 +70,39 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: apk, path: mxd-engine.apk, compression-level: 0 }
       - uses: actions/upload-artifact@v7
-        with: { name: engine-files, path: app/src/main/assets/engine, compression-level: 0, retention-days: 30 }
+        with:
+          name: engine-files
+          path: |
+            app/src/main/assets/engine
+            app/src/main/jniLibs
+          retention-days: 30
 
       - name: Publish the release
         if: startsWith(github.ref, 'refs/tags/v')
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "$GITHUB_REF_NAME" mxd-engine.apk app/src/main/qemu-packages.txt --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" mxd-engine.apk --generate-notes
 
-  # Boots the real engine and runs the Docker and Compose checks. Started by hand because it is slow.
+  # Runs the engine on Google's Android 16 kernel in a virtual phone, with all Docker and Compose
+  # checks. Started by hand because it is slow, most of all when the kernel isn't cached yet.
   engine-test:
     if: github.event_name == 'workflow_dispatch'
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { name: engine-files, path: /tmp/engine }
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-arm
-      - run: engine/tests/boot-and-test.sh /tmp/engine
+        with: { name: engine-files, path: app/src/main }
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-arm jq clang lld llvm flex bison bc libssl-dev libelf-dev gcc-aarch64-linux-gnu
+      - id: kernel
+        uses: actions/cache@v6
+        with: { path: kernel/Image, key: "test-kernel-${{ hashFiles('engine/tests/phone/kernel.sh') }}" }
+      - if: steps.kernel.outputs.cache-hit != 'true'
+        run: engine/tests/phone/kernel.sh kernel/Image
+      - run: |
+          docker run --privileged --rm tonistiigi/binfmt --install arm64
+          docker build -q --platform linux/arm64 -t mxd-system --build-arg DOCKER_IMAGE=docker:29-dind - <<< 'FROM docker:29-dind
+          RUN apk add --no-cache e2fsprogs e2fsprogs-extra'
+          engine/tests/phone/test.sh kernel/Image

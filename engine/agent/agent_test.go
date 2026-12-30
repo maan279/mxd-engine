@@ -71,7 +71,7 @@ func TestEmptyTokenNeverAllows(t *testing.T) {
 }
 
 func TestPorts(t *testing.T) {
-	if _, b := do(t, testServer(t), "GET", "/_engine/ports", "", "t"); strings.TrimSpace(b) != `[{"port":8080,"proto":"tcp","name":"web"}]` {
+	if _, b := do(t, testServer(t), "GET", "/_engine/ports", "", "t"); strings.TrimSpace(b) != `[{"port":8080,"proto":"tcp","name":"web","open":false}]` {
 		t.Fatal(b)
 	}
 }

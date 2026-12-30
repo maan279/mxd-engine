@@ -1,4 +1,4 @@
-// mxd-agent is the only process inside the engine VM that the Android app talks to.
+// mxd-agent is the only process that the Android app talks to.
 //
 // Everything outside /_engine/ is proxied to the Docker API, so any Docker client
 // works against it as long as it sends the bearer token.
@@ -14,13 +14,14 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
 const (
 	configPath = "/run/mxd/config.json"
-	dockerSock = "/var/run/docker.sock"
+	dockerSock = "/run/docker.sock"
 )
 
 // Config is written by the app to a small raw disk on every start.
@@ -29,10 +30,17 @@ type Config struct {
 	Listen   string            `json:"listen"`
 	Env      map[string]string `json:"env"`
 	Projects string            `json:"projects"`
+	DNS      []string          `json:"dns,omitempty"`
+	CA       string            `json:"ca,omitempty"`
+
+	// Native mode only.
+	Forward       string `json:"forward,omitempty"`       // where the phone side offers the API
+	Share         bool   `json:"share,omitempty"`         // open published ports to the network
+	StopWithStdin bool   `json:"stopWithStdin,omitempty"` // stop when the app goes away
 }
 
 func loadConfig(path string) (Config, error) {
-	c := Config{Listen: ":2375", Projects: "/data/projects"}
+	c := Config{Listen: ":2375", Projects: "/data/projects", Forward: "127.0.0.1:23750"}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return c, err
@@ -84,14 +92,25 @@ func newHandler(c Config, sock string) http.Handler {
 	mux.HandleFunc("GET /_engine/projects/{name}/file", s.readFile)
 	mux.HandleFunc("PUT /_engine/projects/{name}/file", s.writeFile)
 	mux.HandleFunc("DELETE /_engine/projects/{name}", s.deleteProject)
-	mux.HandleFunc("POST /_engine/poweroff", s.poweroff)
 	mux.Handle("/", dockerProxy(sock))
 	return requireToken(c.Token, mux)
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "fix-run" {
-		os.Exit(fixRunMain(os.Args[2:]))
+	if filepath.Base(os.Args[0]) == "runc" {
+		runcMain(os.Args[1:])
+	}
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "fix-run":
+			os.Exit(fixRunMain(os.Args[2:]))
+		case "dockerd":
+			dockerdMain(os.Args[2:])
+		case "native":
+			os.Exit(nativeMain(os.Args[2:]))
+		case "socket":
+			log.Fatal(serveFiltered(os.Args[2], "/run/mxd/engine.sock"))
+		}
 	}
 	c, err := loadConfig(configPath)
 	if err != nil {

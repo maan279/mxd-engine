@@ -24,8 +24,11 @@ data class EngineStatus(
     val diskFree: Long, val diskTotal: Long, val memAvailable: Long, val memTotal: Long, val uptime: Int,
 )
 
-/** Talks to the agent in the VM, which passes everything outside /_engine/ to Docker. */
-class EngineApi(private val token: String, private val port: Int = QemuCommand.API_PORT) {
+/** A port a container publishes. [open] is false when the phone could not open it. */
+data class PublishedPort(val port: Int, val proto: String, val container: String, val open: Boolean)
+
+/** Talks to the agent in the engine, which passes everything outside /_engine/ to Docker. */
+class EngineApi(private val token: String, private val port: Int = PORT) {
     private fun open(method: String, path: String, readTimeout: Int = 30_000): HttpURLConnection =
         (URL("http://127.0.0.1:$port$path").openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection).apply {
             requestMethod = method
@@ -58,7 +61,7 @@ class EngineApi(private val token: String, private val port: Int = QemuCommand.A
     }
 
     fun ports(): List<PublishedPort> = JSONArray(request("GET", "/_engine/ports")).objects().map {
-        PublishedPort(it.getInt("port"), it.getString("proto"), it.getString("name"))
+        PublishedPort(it.getInt("port"), it.getString("proto"), it.getString("name"), it.optBoolean("open"))
     }
 
     fun containers(): List<Container> = JSONArray(request("GET", "/containers/json?all=1")).objects().map {
@@ -84,9 +87,8 @@ class EngineApi(private val token: String, private val port: Int = QemuCommand.A
         request("PUT", "/_engine/projects/$project/file?path=${enc(path)}", text.toByteArray())
     }
     fun deleteProject(project: String) { request("DELETE", "/_engine/projects/$project") }
-    fun powerOff() { request("POST", "/_engine/poweroff", ByteArray(0)) }
 
-    /** Runs a command in the VM, passing output on as it arrives. Returns the exit code. */
+    /** Runs a command in the engine, passing output on as it arrives. Returns the exit code. */
     fun run(argv: List<String>, project: String? = null, onOutput: (String) -> Unit): Int {
         val c = open("POST", "/_engine/run", 0)
         c.doOutput = true
@@ -109,6 +111,8 @@ class EngineApi(private val token: String, private val port: Int = QemuCommand.A
     private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
 
     companion object {
+        const val PORT = 23750
+
         fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
     }
 }
@@ -130,7 +134,7 @@ class RunOutput(private val onOutput: (String) -> Unit) {
     val exitCode: Int? get() = end.toString().trim().removePrefix("exit ").toIntOrNull()
 }
 
-/** A live terminal in the VM: small frames out, raw bytes in. */
+/** A live terminal in the engine: small frames out, raw bytes in. */
 class TerminalLink(port: Int, token: String, argv: List<String>) : Closeable {
     private val socket = Socket()
     val input: InputStream

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Imitates what matters about a rooted Android phone: control groups split between the old
+# and the new kind, one data partition, and no container features.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev 2>/dev/null
+mkdir -p /dev/pts /dev/cpuctl /dev/cpuset; mount -t devpts devpts /dev/pts
+mount -t cgroup -o cpu none /dev/cpuctl; mount -t cgroup -o cpuset none /dev/cpuset
+mount -t cgroup2 none /sys/fs/cgroup
+[ -e /dev/tun ] || mknod /dev/tun c 10 200
+ip link set lo up; ip link set eth0 up; ip addr add 10.0.2.15/24 dev eth0; ip route add default via 10.0.2.2
+mount -t ext4 /dev/vdb /data
+echo "phone up, kernel $(uname -r)"
+# A root shell for the test, like su on a real phone.
+while :; do nc -l -p 2222 -e /bin/sh; done &
+while :; do sleep 1000; done

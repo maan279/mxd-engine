@@ -28,7 +28,7 @@ class LiveApp : App() {
 
 /**
  * Drives the real screens against a real engine on this computer. Skipped unless MXD_LIVE is set.
- * Start one with engine/tests/boot-and-test.sh's QEMU command on port 23750 and token "testtoken",
+ * Start one with KEEP=1 engine/tests/phone/test.sh, which listens on port 23750 with token "testtoken",
  * then: MXD_LIVE=/tmp/shots ./gradlew :app:testDebugUnitTest --tests '*LiveScreensTest'
  */
 @RunWith(RobolectricTestRunner::class)
@@ -73,7 +73,7 @@ class LiveScreensTest {
         until("container listed") { m.containers.any { it.name == "web" && it.running } }
         val ports = m.engine.api.ports()
         assertTrue(ports.toString(), ports.any { it.port == 8088 && it.container == "web" })
-        m.engine.mutableForwards.value = ports.zip(PortPlan.wanted(ports, false).toList())
+        m.engine.mutablePorts.value = ports
 
         m.saveProject("shop", "services:\n  cache:\n    image: redis:8-alpine\n  web:\n    image: nginx:alpine\n    ports: [\"8090:80\"]\n", true)
         until("project up", 300) { m.task?.exit != null }

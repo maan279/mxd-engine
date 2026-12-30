@@ -1,0 +1,17 @@
+#!/bin/sh
+# Docker's rules, minus the ones this kernel can't hold. Phone kernels often lack the
+# "addrtype" match, which only speeds up published ports: docker-proxy serves them anyway.
+real=/usr/sbin/$(basename "$0" | sed 's/tables/tables-legacy/')
+case " $* " in
+  *" addrtype "*)
+    grep -qs '^addrtype$' /proc/net/ip_tables_matches && exec "$real" "$@"
+    # Not loaded yet, or not there at all: trying is the only way to know.
+    out=$("$real" "$@" 2>&1); code=$?
+    case $code:$out in
+      0:*) exit 0 ;;
+      *"No such file"*|*"No chain/target/match"*|*"not supported"*|*"missing kernel module"*|*"Couldn't load match"*) exit 0 ;;
+    esac
+    [ -n "$out" ] && echo "$out" >&2
+    exit $code ;;
+esac
+exec "$real" "$@"

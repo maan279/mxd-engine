@@ -1,74 +1,55 @@
 # Start here
 
-You will put this project on GitHub, let GitHub build the app, install it, and then let Claude Code in Termux do the rest.
+Claude Code in Termux does the work. You download, paste one prompt, and answer when it asks.
 
-Run steps 1 to 5 in the **normal Termux shell**, not inside Claude Code. Use the same Termux shell you used for MasterDM.
+## 1. Put the files in place
 
-## 1. Tools
+Download `mxd-engine.zip` and move it to a folder called **MXD Engine** in your Downloads. The other files are optional.
 
-```
-pkg install -y git gh unzip openjdk-21 python coreutils
-```
+## 2. Open Claude Code
 
-## 2. Unzip
+In Termux, in your **normal user**, not a root shell:
 
 ```
 cd ~
-unzip ~/storage/downloads/mxd-engine.zip
-cd ~/mxd-engine
+claude
 ```
 
-If your browser saved the zip somewhere else, change that path.
+Use the same Termux where you built MasterDM, because GitHub is connected there. Claude Code uses root only when it needs it, through `su`.
 
-## 3. Create the GitHub repository
-
-If `gh auth status` says you are not logged in, run `gh auth login` first.
+## 3. Paste this prompt
 
 ```
-git remote remove origin 2>/dev/null
-gh repo create mxd-engine --public --source=. --remote=origin
+Set up and finish my MXD Engine project. My phone is rooted.
+
+The project is in mxd-engine.zip, in a folder called "MXD Engine", probably in ~/storage/downloads. Find it. If a ~/mxd-engine folder already exists from an older package, show me what is in it and ask before you replace it. Unzip the project to ~/mxd-engine and work there.
+
+Read CLAUDE.md completely, then README.md, and follow them. Do everything yourself, from start to finish:
+
+1. Check that git, gh, unzip, openjdk-21, python, coreutils and curl are installed, and install what is missing with pkg. Check that gh is logged in. If it isn't, tell me the one command to run.
+2. Create a public GitHub repository called mxd-engine in my account from this project. If one exists already, ask me.
+3. Run scripts/make-keys.sh before the first build, and remind me to back up ~/mxd-engine-keys.
+4. Push, watch the GitHub build, and fix it until it passes.
+5. Install the app with scripts/install.sh. If an older MXD Engine is signed with another key, ask me before you uninstall it.
+6. Do phase 1 of CLAUDE.md: get the engine running on this phone through root, find and fix what stops it, and work through the whole list. For every fix: push, wait for the build, install, check again.
+7. Then do phase 2, one feature at a time, in the same way.
+
+Ask me first, every time, before you: change or flash a partition, load a kernel module, install a root module, change a phone setting, restart the phone, or delete the app's data. Never flash a kernel. Everything else that CLAUDE.md allows, just do.
+
+Tell me when I have to tap something on the phone, such as the root question. Keep PROGRESS.md in the project up to date with what works, what doesn't and what is next, so a new session can continue. Never show or commit my keys or the engine token. Only say something works after you have tested it on this phone.
 ```
 
-## 4. Make your signing key
+When Claude Code asks for permission to run something, read it and allow it if it matches the list above.
 
-Do this **before** the first build. Android only updates an app that is signed with the same key.
-
-```
-bash scripts/make-keys.sh
-```
-
-Then copy the folder `~/mxd-engine-keys` somewhere private. Never share it.
-
-## 5. Build and install
-
-```
-git push -u origin main
-gh run watch
-```
-
-The first build takes longest. When it says the run succeeded:
-
-```
-bash scripts/install.sh
-```
-
-If you installed the test APK from the chat, uninstall it first. It has a different key.
-
-Open **MXD Engine**, tap **Start engine**, and wait. The first start is the slowest.
-
-## 6. Hand over to Claude Code
+## Later sessions
 
 ```
 cd ~/mxd-engine
 claude
 ```
 
-Then paste this:
+Then say: `Read CLAUDE.md and PROGRESS.md and continue.`
 
-> Read CLAUDE.md completely. Do phase 1: check the installed app on this phone with scripts/debug.sh, start the engine, fix whatever stops it, and work down the phase 1 list. Push fixes to GitHub, wait for the build, install it and check again until phase 1 passes. Ask me before anything that flashes, loads kernel modules, changes system settings or restarts the phone.
+## To remove everything
 
-When phase 1 passes, tell it: `Start phase 2`.
-
-## If a build fails
-
-Inside Claude Code, say: `The GitHub build failed. Look at the log with gh run view --log-failed and fix it.`
+Stop the engine in the app and uninstall it. Nothing was changed outside the app, so nothing is left behind.

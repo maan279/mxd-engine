@@ -11,8 +11,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.PowerManager
-import android.system.Os
-import android.system.OsConstants
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import dev.mxd.engine.App
@@ -32,10 +30,11 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Keeps the VM alive: starts QEMU, waits for Docker, forwards ports, shuts down cleanly. */
+/** Keeps the engine alive: starts it as root, waits for Docker, watches it, shuts it down cleanly. */
 class EngineService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val engine get() = (application as App).engine
+    private val root by lazy { Root(File(applicationInfo.nativeLibraryDir, "libmxd.so"), engine.dir) }
     private var main: Job? = null
     @Volatile private var process: Process? = null
     @Volatile private var stopping = false
@@ -65,49 +64,26 @@ class EngineService : Service() {
     private suspend fun runEngine() {
         wakeLock.acquire()
         try {
-            val dir = engine.dir
-            val files = EngineFiles(this, dir)
+            val files = EngineFiles(this, engine.dir)
+            step("Asking for root access")
+            root.ask()
             step("Preparing")
             files.install(::step)
-            endLeftover(dir)
             files.prepareDisk(engine.settings.diskGb)
             files.writeConfig(engine.settings)
-            step("Starting Linux")
-            val p = startQemu(dir)
+            step("Starting the engine")
+            // Also ends an engine that was left over from before.
+            val p = root.start(engine.logFile)
             process = p
             waitForDocker(p)
-            forwardPorts(p, dir)
+            watch(p, files)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "engine failed", e)
-            process?.destroyForcibly()
+            process?.let { runCatching { it.outputStream.close() } }
             finish(EngineState.Failed(e.message ?: "The engine stopped unexpectedly"))
         }
-    }
-
-    private fun startQemu(dir: File): Process {
-        val libs = File(applicationInfo.nativeLibraryDir)
-        val kvm = runCatching { Os.access("/dev/kvm", OsConstants.R_OK or OsConstants.W_OK) }.getOrDefault(false)
-        val command = QemuCommand.build(File(libs, "libqemu.so"), dir, engine.settings.ramMb, engine.settings.cpus, kvm)
-        File(dir, "console.log").delete()
-        return ProcessBuilder(command)
-            .directory(dir)
-            .redirectErrorStream(true)
-            .redirectOutput(File(dir, "qemu.log"))
-            .apply {
-                environment()["LD_LIBRARY_PATH"] = libs.path
-                environment()["TMPDIR"] = cacheDir.path
-                environment()["HOME"] = dir.path
-            }.start()
-    }
-
-    /** If Android killed the app but not the VM, the old one still holds the disk. */
-    private fun endLeftover(dir: File) {
-        val socket = File(dir, "qmp.sock")
-        if (!socket.exists()) return
-        runCatching { Qmp(socket).use { it.execute("quit") }; Thread.sleep(1500) }
-        socket.delete()
     }
 
     private suspend fun waitForDocker(p: Process) {
@@ -122,54 +98,28 @@ class EngineService : Service() {
                 return
             }
             if (System.currentTimeMillis() - started > START_LIMIT_MS) {
-                throw IOException("Docker did not start within 10 minutes. The engine log on the Engine tab shows why.")
+                throw IOException("Docker did not start within 3 minutes. The engine log on the Engine tab shows why.")
             }
             delay(1500)
         }
     }
 
-    private suspend fun forwardPorts(p: Process, dir: File) {
-        Qmp(File(dir, "qmp.sock")).use { qmp ->
-            var active = emptySet<Forward>()
-            val failed = mutableSetOf<Forward>()
-            while (true) {
-                checkAlive(p)
-                val ports = runCatching { engine.api.ports() }.getOrNull()
-                if (ports != null) {
-                    val wanted = PortPlan.wanted(ports, engine.settings.shareOnNetwork)
-                    failed.retainAll(wanted)
-                    val (remove, add) = PortPlan.changes(active, wanted)
-                    remove.forEach { qmp.monitor(it.remove); active = active - it }
-                    for (f in add) {
-                        val message = qmp.monitor(f.add)
-                        if (message.isEmpty()) { active = active + f; failed -= f }
-                        else if (failed.add(f)) Log.w(TAG, "port ${f.phonePort}: $message")
-                    }
-                    engine.mutableForwards.value = active.mapNotNull { f ->
-                        ports.find { it.port == f.guestPort && it.proto == f.proto }?.let { it to f }
-                    }.sortedBy { it.second.phonePort }
-                }
-                runCatching { engine.api.status() }.getOrNull()?.takeIf { it.ready && !stopping }?.let {
-                    engine.mutableState.value = EngineState.Running(it)
-                }
-                delay(3000)
+    private suspend fun watch(p: Process, files: EngineFiles) {
+        while (true) {
+            checkAlive(p)
+            // The phone may have moved to another network, or the sharing switch may have changed.
+            runCatching { files.writeConfig(engine.settings) }.onFailure { Log.w(TAG, "settings", it) }
+            runCatching { engine.api.ports() }.onSuccess { engine.mutablePorts.value = it }
+            runCatching { engine.api.status() }.getOrNull()?.takeIf { it.ready && !stopping }?.let {
+                engine.mutableState.value = EngineState.Running(it)
             }
+            delay(3000)
         }
     }
 
     private fun checkAlive(p: Process) {
         if (p.isAlive || stopping) return
-        val log = engine.qemuLog().lines().lastOrNull { it.isNotBlank() }
-        val fatal = engine.consoleLog().lines().lastOrNull { "FATAL" in it }?.substringAfter("FATAL ")
-        throw IOException(
-            when {
-                p.exitValue() == 137 || p.exitValue() == 9 ->
-                    "Android killed the engine to save memory or battery. On the Engine tab, lower its memory or allow it to keep running."
-                fatal != null -> "The engine stopped: $fatal"
-                log != null -> "The engine stopped: $log"
-                else -> "The engine stopped (code ${p.exitValue()})"
-            }
-        )
+        throw IOException(stopReason(engine.log(), p.exitValue()))
     }
 
     private suspend fun shutDown() {
@@ -179,11 +129,9 @@ class EngineService : Service() {
         main?.cancelAndJoin()
         withContext(NonCancellable) {
             process?.let { p ->
-                val asked = runCatching { engine.api.powerOff() }.isSuccess
-                if (!asked || !p.waitFor(45, TimeUnit.SECONDS)) {
-                    runCatching { Qmp(File(engine.dir, "qmp.sock")).use { it.execute("quit") } }
-                    if (!p.waitFor(5, TimeUnit.SECONDS)) p.destroyForcibly()
-                }
+                // Closing its input tells the engine to shut down.
+                runCatching { p.outputStream.close() }
+                if (!p.waitFor(45, TimeUnit.SECONDS)) root.forceStop()
             }
             finish(EngineState.Stopped)
         }
@@ -191,7 +139,7 @@ class EngineService : Service() {
 
     private fun finish(state: EngineState) {
         process = null
-        engine.mutableForwards.value = emptyList()
+        engine.mutablePorts.value = emptyList()
         engine.mutableState.value = state
         if (wakeLock.isHeld) wakeLock.release()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -199,7 +147,7 @@ class EngineService : Service() {
     }
 
     override fun onDestroy() {
-        process?.destroy()
+        process?.let { runCatching { it.outputStream.close() } }
         if (wakeLock.isHeld) wakeLock.release()
         scope.cancel()
         super.onDestroy()
@@ -229,7 +177,18 @@ class EngineService : Service() {
         const val ACTION_STOP = "stop"
         private const val CHANNEL = "engine"
         private const val TAG = "MxdEngine"
-        private const val START_LIMIT_MS = 600_000L
+        private const val START_LIMIT_MS = 180_000L
+
+        /** Picks the line that says why. */
+        fun stopReason(log: String, code: Int): String {
+            val lines = log.lines().filter { it.isNotBlank() }
+            val fatal = lines.lastOrNull { "FATAL" in it }?.substringAfter("FATAL ")?.trim()
+            return when {
+                fatal != null -> "The engine stopped: $fatal"
+                lines.isNotEmpty() -> "The engine stopped: ${lines.last().trim()}"
+                else -> "The engine stopped (code $code)"
+            }
+        }
     }
 }
 

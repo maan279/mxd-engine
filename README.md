@@ -1,17 +1,23 @@
 # MXD Engine
 
-Real Docker and Docker Compose on an Android phone, without root.
+Real Docker and Docker Compose on a rooted Android phone, on the kernel it already has.
 
-MXD Engine starts a small Linux virtual machine inside the app and runs the official Docker Engine and Compose in it. Paste an image name, a `docker run` command, or a link to a compose file, and it runs.
+Android phones leave out kernel features that Docker expects, so Docker normally refuses to run without a custom kernel. MXD Engine puts a masking layer between Docker and the phone instead: it takes out what the kernel can't do and puts something in its place. Nothing is flashed, no kernel module is loaded, and removing the app removes everything.
 
-- **Official Docker.** Engine, containerd, Buildx and Compose are Docker's own unmodified builds.
+- **Official Docker at the phone's own speed.** Engine, Buildx and Compose are Docker's own builds, with one file name in dockerd changed on kernels that need it. There is no virtual machine.
+- **Paste and run.** An image name, a `docker run` command, or a link to a compose file.
 - **Fetches what is missing.** Images for PCs run through CPU emulation, and typing a tool the engine doesn't have installs it.
-- **Published ports open on the phone**, and on your network if you allow it.
+- **Keeps the phone's network as it is.** The engine has its own network, so Docker never touches Android's firewall or routing.
+- **Published ports open on the phone**, and on your Wi-Fi if you allow it.
 - **Works with other Docker tools.** Termux's `docker` command can connect to it.
 
-Needs a 64-bit ARM phone with Android 12 or later, about 4 GB of memory or more, and a few GB of free space.
+Needs root (Magisk, KernelSU or APatch), a 64-bit ARM phone with Android 12 or later, and a few GB of free space.
 
-Phones that don't offer hardware virtualization run the engine through software emulation. That works, but heavy containers are slow.
+## Limits
+
+- On phones without PID namespaces, containers share the phone's process list. They can't see or signal everything on it, but the separation is weaker than on a PC. Only run images you trust, and be careful with `--privileged`.
+- Images that insist on being process 1 don't work on those phones. The common ones are images from linuxserver.io, others built with s6-overlay, and images that run systemd.
+- Android may keep the processor and process-count limits to itself. Then `cpus` and `pids_limit` are ignored instead of stopping the container.
 
 ## Build
 
@@ -23,9 +29,9 @@ MXD Engine's own code is GPL-3.0. The APK also contains separate programs under 
 
 | Program | License | Source |
 | --- | --- | --- |
-| QEMU and its libraries | GPL-2.0 and others | [Termux packages](https://github.com/termux/termux-packages), versions in `qemu-packages.txt` |
-| Linux kernel | GPL-2.0 | [LinuxKit](https://github.com/linuxkit/linuxkit), version in `engine/build.sh` |
-| Docker Engine, Compose, Buildx | Apache-2.0 | [Docker](https://github.com/docker) |
+| Docker Engine, Compose, Buildx, containerd, runc | Apache-2.0 | [Docker](https://github.com/docker), [containerd](https://github.com/containerd/containerd), [runc](https://github.com/opencontainers/runc) |
+| slirp4netns | GPL-2.0 | [slirp4netns](https://github.com/rootless-containers/slirp4netns) |
+| QEMU user emulators | GPL-2.0 | [binfmt](https://github.com/tonistiigi/binfmt) |
 | Alpine Linux packages | various | [Alpine](https://gitlab.alpinelinux.org/alpine/aports) |
 
 Docker is a trademark of Docker, Inc. This project is not affiliated with it.

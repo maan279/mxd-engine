@@ -1,0 +1,65 @@
+#!/bin/sh
+# Starts the engine's services and keeps them running. It has its own mounts, network, name and
+# control group, but shares the phone's kernel, so it only changes what belongs to it.
+export PATH=/usr/lib/mxd/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root
+LIB=/usr/lib/mxd
+mount -t tmpfs -o mode=755,nosuid run /run
+mount -t sysfs sys /sys
+mount -t devpts -o newinstance,gid=5,mode=620,ptmxmode=666 devpts /dev/pts
+mount -t tmpfs -o mode=1777 shm /dev/shm
+mount -t tmpfs -o mode=1777 tmp /tmp
+mount -t cgroup2 cgroup2 /sys/fs/cgroup || { echo "FATAL cannot open control groups"; exit 1; }
+mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc 2>/dev/null
+mount --make-rshared /
+# A group that hands limits down to its children can't hold processes itself.
+mkdir -p /sys/fs/cgroup/init
+for p in $(cat /sys/fs/cgroup/cgroup.procs); do echo "$p" > /sys/fs/cgroup/init/cgroup.procs; done 2>/dev/null
+for c in $(cat /sys/fs/cgroup/cgroup.controllers); do echo "+$c" > /sys/fs/cgroup/cgroup.subtree_control; done 2>/dev/null
+
+mkdir -p -m 700 /run/mxd
+mv /data/.native/config.json /run/mxd/config.json
+cfg() { jq -r "$1 // empty" /run/mxd/config.json; }
+
+hostname mxd; echo "127.0.0.1 localhost mxd" > /etc/hosts; echo "::1 localhost" >> /etc/hosts
+ip link set lo up
+# The network helper answers here with the phone's own DNS servers. Write in place: replacing
+# the file would undo the helper's copy.
+echo "nameserver 10.213.77.3" > /etc/resolv.conf
+echo 1 > /proc/sys/net/ipv4/ip_forward   # this network only, not the phone's
+
+# Optional network settings: a proxy and an extra certificate authority.
+( umask 077; cfg '.env // {} | to_entries[] | "export \(.key)=\(.value|@sh)"' > /run/mxd/env )
+if [ -n "$(cfg .ca)" ]; then
+  cfg .ca > /usr/local/share/ca-certificates/mxd-extra.crt
+  update-ca-certificates >/dev/null 2>&1
+fi
+
+# Lets containers built for PCs and 32-bit ARM run here. F keeps the emulator open,
+# so it works inside any container. P passes the program's own name, which these builds expect.
+B=/proc/sys/fs/binfmt_misc
+unreg() { for e in $B/mxd-*; do [ -e "$e" ] && echo -1 > "$e"; done; }
+reg() { echo ":mxd-$1:M:0:$2:$3:$LIB/emulators/$1:POCF" > $B/register; }
+unreg
+reg qemu-x86_64 '\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00' '\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff'
+reg qemu-i386 '\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x03\x00' '\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff'
+reg qemu-arm '\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x28\x00' '\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff'
+
+echo "mxd: system up"
+rm -f /run/docker.pid
+keep() { while [ ! -e /run/mxd/stopping ]; do "$LIB/service" "$@"; done; }
+keep dockerd $LIB/mxd-agent dockerd -H unix:///run/mxd/engine.sock --data-root /data/docker --exec-root /run/docker --pidfile /run/docker.pid \
+  --shutdown-timeout 20 --ip6tables=false &
+keep socket $LIB/mxd-agent socket /run/docker.sock &
+keep agent $LIB/mxd-agent &
+$LIB/after-boot &
+
+finish() {
+  trap '' TERM
+  echo "mxd: stopping"
+  touch /run/mxd/stopping
+  $LIB/stop
+  unreg
+  exit 0
+}
+trap finish TERM INT
+while :; do sleep 3600 & wait $!; done

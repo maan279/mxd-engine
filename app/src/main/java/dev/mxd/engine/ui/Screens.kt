@@ -111,7 +111,7 @@ private fun StartScreen(m: Model, state: EngineState) = Column(
         else -> "The engine is off"
     }
     val detail = when (state) {
-        is EngineState.Starting -> "This can take a minute or more. You can leave the app."
+        is EngineState.Starting -> "The first start takes longest. If your root manager asks, allow MXD Engine."
         EngineState.Stopping -> "Containers are shutting down cleanly."
         is EngineState.Failed -> state.message
         else -> "Start it to run containers. It keeps running until you stop it, and everything in it is kept."
@@ -132,7 +132,7 @@ private fun StartScreen(m: Model, state: EngineState) = Column(
 @Composable
 private fun ContainersScreen(m: Model) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    val forwards by m.engine.forwards.collectAsState()
+    val ports by m.engine.ports.collectAsState()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { Title("Containers") }
         item { RunBox(m) }
@@ -140,7 +140,7 @@ private fun ContainersScreen(m: Model) {
             Muted("Nothing here yet. Try nginx, or paste a docker run command from any project's page.", Modifier.padding(20.dp))
         }
         items(m.containers, key = { it.id }) { c ->
-            ContainerBlock(m, c, open == c.id, forwards.filter { it.first.container == c.name }.map { it.second }) { open = if (open == c.id) null else c.id }
+            ContainerBlock(m, c, open == c.id, ports.filter { it.container == c.name }) { open = if (open == c.id) null else c.id }
         }
     }
 }
@@ -164,7 +164,7 @@ private fun RunBox(m: Model) {
 }
 
 @Composable
-private fun ContainerBlock(m: Model, c: Container, open: Boolean, forwards: List<Forward>, onClick: () -> Unit) {
+private fun ContainerBlock(m: Model, c: Container, open: Boolean, ports: List<PublishedPort>, onClick: () -> Unit) {
     val paint = if (c.running) paintFor(c.project ?: c.name) else MaterialTheme.colorScheme.surfaceContainerHigh
     val ink = if (c.running) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
     val context = LocalContext.current
@@ -182,17 +182,17 @@ private fun ContainerBlock(m: Model, c: Container, open: Boolean, forwards: List
                     Text(c.name, color = ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(c.status, color = ink.copy(alpha = 0.85f), fontSize = 13.sp)
                 }
-                forwards.firstOrNull { it.proto == "tcp" }?.let { f ->
-                    TextButton(onClick = { openPort(context, f.phonePort) }) { Text("Open :${f.phonePort}", color = ink) }
+                ports.firstOrNull { it.proto == "tcp" && it.open }?.let { f ->
+                    TextButton(onClick = { openPort(context, f.port) }) { Text("Open :${f.port}", color = ink) }
                 }
                 if (c.id in m.busy) CircularProgressIndicator(Modifier.size(20.dp), color = ink, strokeWidth = 2.dp)
             }
             if (open) {
                 Spacer(Modifier.height(10.dp))
                 Text(c.image, color = ink, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-                forwards.forEach {
-                    val moved = if (it.phonePort != it.guestPort) ", because Android reserves ${it.guestPort}" else ""
-                    Text("Port ${it.phonePort} (${it.proto})$moved", color = ink, fontSize = 13.sp)
+                ports.forEach {
+                    val note = if (it.open) "" else ", not open because another app on the phone uses it"
+                    Text("Port ${it.port} (${it.proto})$note", color = ink, fontSize = 13.sp)
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp)) {
                     val colors = ButtonDefaults.textButtonColors(contentColor = ink)
@@ -401,9 +401,6 @@ private fun TerminalScreen(m: Model) {
 private fun EngineScreen(m: Model, state: EngineState) {
     val s = m.engine.settings
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var ram by remember { mutableFloatStateOf(s.ramMb.toFloat()) }
-    var cpus by remember { mutableFloatStateOf(s.cpus.toFloat()) }
     var disk by remember { mutableFloatStateOf(s.diskGb.toFloat()) }
     var lan by remember { mutableStateOf(s.shareOnNetwork) }
     var boot by remember { mutableStateOf(s.startOnBoot) }
@@ -430,9 +427,7 @@ private fun EngineScreen(m: Model, state: EngineState) {
                 EngineState.Stopped -> Muted("Off")
             }
 
-            Section("Size")
-            Pick("Memory", "${ram.roundToInt()} MB", ram, 512f..(s.totalRamMb * 0.6f).coerceAtLeast(1024f), 256) { ram = it; s.ramMb = it.roundToInt() }
-            Pick("Processor cores", "${cpus.roundToInt()}", cpus, 1f..s.maxCpus.toFloat(), 1) { cpus = it; s.cpus = it.roundToInt() }
+            Section("Storage")
             Pick("Storage limit", "${disk.roundToInt()} GB", disk, 8f..256f, 8) { disk = maxOf(it, s.diskGb.toFloat()) }
             if (disk.roundToInt() > s.diskGb) TextButton(onClick = { s.diskGb = disk.roundToInt(); m.message = "Storage limit saved" }) { Text("Raise limit to ${disk.roundToInt()} GB") }
             Muted("Storage only takes the space containers really use. The limit can be raised but not lowered." + if (on) " Changes apply after a restart of the engine." else "")
@@ -453,19 +448,10 @@ private fun EngineScreen(m: Model, state: EngineState) {
                     runCatching { context.startActivity(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
                 }) { Text("Allow it to run in the background") }
             }
-            Muted("Android 12 and later also stops busy helper programs. On a rooted phone you can turn that limit off for the whole phone.")
-            TextButton(onClick = {
-                scope.launch {
-                    val ok = withContext(Dispatchers.IO) {
-                        runCatching { ProcessBuilder("su", "-c", "settings put global settings_enable_monitor_phantom_procs false").start().waitFor() == 0 }.getOrDefault(false)
-                    }
-                    m.message = if (ok) "Limit turned off" else "Root access was not given"
-                }
-            }) { Text("Turn the limit off with root") }
 
             Section("Logs")
             Row {
-                TextButton(onClick = { log = "${m.engine.qemuLog()}\n${m.engine.consoleLog()}".trim().ifEmpty { "Nothing logged yet" } }) { Text("Engine log") }
+                TextButton(onClick = { log = m.engine.log().trim().ifEmpty { "Nothing logged yet" } }) { Text("Engine log") }
                 TextButton(onClick = { m.run("Docker log", listOf("tail", "-n", "200", "/data/log/dockerd.log")) }, enabled = state is EngineState.Running) { Text("Docker log") }
             }
         }
@@ -484,7 +470,7 @@ fun termuxSetup(token: String) = """
 mkdir -p ~/.docker-mxd
 printf '%s' '{"HttpHeaders":{"Authorization":"Bearer $token"}}' > ~/.docker-mxd/config.json
 chmod 600 ~/.docker-mxd/config.json
-export DOCKER_CONFIG=~/.docker-mxd DOCKER_HOST=tcp://127.0.0.1:${QemuCommand.API_PORT}
+export DOCKER_CONFIG=~/.docker-mxd DOCKER_HOST=tcp://127.0.0.1:${EngineApi.PORT}
 docker version
 """.trimStart()
 

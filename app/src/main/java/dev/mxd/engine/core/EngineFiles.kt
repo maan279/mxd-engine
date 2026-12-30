@@ -7,7 +7,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 
-/** Puts the files the VM boots from in place. */
+/** Puts the files the engine starts from in place. */
 class EngineFiles(private val context: Context, private val dir: File) {
     /** Copies the system image out of the app, once per version. */
     fun install(onStep: (String) -> Unit) {
@@ -17,11 +17,10 @@ class EngineFiles(private val context: Context, private val dir: File) {
         if (marker.exists() && marker.readText() == bundled) return
         onStep(if (marker.exists()) "Updating the engine" else "Unpacking the engine")
         marker.delete()
-        for (name in listOf("kernel", "system.img")) {
-            val tmp = File(dir, "$name.tmp")
-            context.assets.open("engine/$name").use { input -> tmp.outputStream().use { input.copyTo(it, 1 shl 20) } }
-            if (!tmp.renameTo(File(dir, name))) throw IOException("Could not save $name")
-        }
+        val image = File(dir, "system.img")
+        val tmp = File(dir, "system.img.tmp")
+        context.assets.open("engine/system.img").use { input -> tmp.outputStream().use { input.copyTo(it, 1 shl 20) } }
+        if (!tmp.renameTo(image)) throw IOException("Could not save the engine's system")
         marker.writeText(bundled)
     }
 
@@ -33,12 +32,16 @@ class EngineFiles(private val context: Context, private val dir: File) {
         }
     }
 
+    /** The engine reads this at the start, and again whenever it changes: DNS and sharing apply at once. */
     fun writeConfig(settings: Settings) {
-        val json = JSONObject().put("token", settings.token).put("dns", JSONArray(settings.dnsServers()))
-        val bytes = json.toString().toByteArray()
-        require(bytes.size <= CONFIG_SIZE) { "Engine settings are too large" }
-        File(dir, "config.img").writeBytes(bytes.copyOf(CONFIG_SIZE))
+        val text = JSONObject()
+            .put("token", settings.token).put("dns", JSONArray(settings.dnsServers()))
+            .put("share", settings.shareOnNetwork).put("forward", "127.0.0.1:${EngineApi.PORT}")
+            .put("stopWithStdin", true).toString()
+        val file = File(dir, "native.json")
+        if (file.exists() && file.readText() == text) return
+        val tmp = File(dir, "native.json.tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(file)) throw IOException("Could not save the engine's settings")
     }
-
-    private companion object { const val CONFIG_SIZE = 65536 }
 }

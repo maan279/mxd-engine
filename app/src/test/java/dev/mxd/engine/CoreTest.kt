@@ -45,27 +45,14 @@ class CoreTest {
         assertNull(RunOutput {}.apply { accept("cut off") }.exitCode)
     }
 
-    @Test fun ports() {
-        val ports = listOf(PublishedPort(80, "tcp", "a"), PublishedPort(10080, "tcp", "b"), PublishedPort(53, "udp", "c"), PublishedPort(23750, "tcp", "d"))
-        val w = PortPlan.wanted(ports, false)
-        // 10080 belongs to b, the API port is never given away.
-        assertEquals(setOf(10080 to 10080, 10053 to 53), w.map { it.phonePort to it.guestPort }.toSet())
-        assertTrue(w.all { it.bind == "127.0.0.1" })
-        val (remove, add) = PortPlan.changes(w, PortPlan.wanted(ports, true))
-        assertEquals(2, remove.size); assertEquals(2, add.size)
-        assertEquals("hostfwd_add n0 udp:127.0.0.1:10053-10.0.2.15:53", w.first { it.proto == "udp" }.add)
+    @Test fun rootCommandSurvivesOddPaths() {
+        val r = Root(File("/data/app/~~a==/lib/arm64/libmxd.so"), File("/data/user/0/it's/engine"))
+        assertEquals("exec '/data/app/~~a==/lib/arm64/libmxd.so' native start '/data/user/0/it'\\''s/engine'", r.command("start").last())
     }
 
-    @Test fun qemuDiskOrderMatchesTheGuest() {
-        val c = QemuCommand.build(File("/q"), File("/d"), 1024, 4, kvm = false)
-        assertEquals(listOf("sys", "data", "cfg"), c.filter { it.startsWith("virtio-blk-pci") }.map { it.substringAfter("drive=") })
-        assertTrue(c.contains("user,id=n0,hostfwd=tcp:127.0.0.1:23750-:2375"))
-        assertTrue(QemuCommand.build(File("/q"), File("/d"), 1024, 4, kvm = true).contains("kvm"))
-    }
-
-    @Test fun defaultMemory() {
-        assertEquals(1792, Settings.defaultRam(7680))
-        assertEquals(768, Settings.defaultRam(2000))
-        assertEquals(4096, Settings.defaultRam(24000))
+    @Test fun stopReasonPrefersTheRealCause() {
+        assertEquals("The engine stopped: no disk", EngineService.stopReason("mxd: a\nFATAL no disk\nmxd: later\n", 1))
+        assertEquals("The engine stopped: last", EngineService.stopReason("a\nlast\n\n", 1))
+        assertEquals("The engine stopped (code 7)", EngineService.stopReason("", 7))
     }
 }

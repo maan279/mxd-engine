@@ -35,7 +35,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Runs the user's containers in a local virtual machine until the user stops it" />
+                android:value="Runs the user's containers until the user stops them" />
         </service>
         <receiver android:name=".core.BootReceiver" android:exported="false">
             <intent-filter>

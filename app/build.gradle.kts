@@ -46,8 +46,7 @@ android {
         // Robolectric reaches into the JDK to imitate Android.
         unitTests.all { it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED") }
     }
-    androidResources { noCompress += "img" }
-    // QEMU is started as a program, so Android has to unpack it to disk.
+    // The starter is run as a program, so Android has to unpack it to disk.
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" } }
 }
 
@@ -65,9 +64,9 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-// The engine and QEMU are fetched or built by scripts, not stored in git.
+// The engine is built by engine/build.sh, not stored in git.
 val checkEngine = tasks.register("checkEngine") {
-    val files = listOf("src/main/assets/engine/system.img", "src/main/assets/engine/kernel", "src/main/jniLibs/arm64-v8a/libqemu.so").map { file(it) }
+    val files = listOf("src/main/assets/engine/system.img", "src/main/jniLibs/arm64-v8a/libmxd.so").map { file(it) }
     doLast {
         val missing = files.filterNot { it.exists() }
         if (missing.isNotEmpty()) throw GradleException("Engine files are missing: ${missing.joinToString { it.name }}. Run tools/get-engine.sh first.")

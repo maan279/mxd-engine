@@ -1,6 +1,5 @@
 #!/bin/sh
 # Runs one service with its log on the data disk, one old copy kept.
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root
 name=$1; shift
 . /run/mxd/env
 log=/data/log/$name.log

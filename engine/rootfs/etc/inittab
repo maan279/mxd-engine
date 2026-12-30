@@ -1,5 +1,0 @@
-::sysinit:/usr/lib/mxd/setup
-::respawn:/usr/lib/mxd/service agent /usr/lib/mxd/mxd-agent
-::respawn:/usr/lib/mxd/service dockerd /usr/lib/mxd/dockerd-run
-::once:/usr/lib/mxd/after-boot
-::shutdown:/usr/lib/mxd/stop
