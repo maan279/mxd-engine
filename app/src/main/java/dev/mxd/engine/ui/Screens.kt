@@ -225,6 +225,10 @@ private fun Confirm(title: String, text: String, action: String, onDismiss: () -
 
 // ---- Projects ----
 
+/** Names the project after its template, unless the user typed a name. "Empty" gives none. */
+internal fun templateName(typed: String, previous: String, picked: String?): String =
+    if (typed.isBlank() || typed == RunInput.projectName(previous)) picked?.let(RunInput::projectName).orEmpty() else typed
+
 private val templates = listOf(
     "Empty" to "services:\n  web:\n    image: nginx:alpine\n    ports:\n      - \"8080:80\"\n    restart: unless-stopped\n",
     "Uptime Kuma" to "services:\n  kuma:\n    image: louislam/uptime-kuma:1\n    ports:\n      - \"3001:3001\"\n    volumes:\n      - data:/app/data\n    restart: unless-stopped\nvolumes:\n  data:\n",
@@ -287,7 +291,10 @@ private fun NewProject(existing: List<String>, onDismiss: () -> Unit, onCreate: 
                 })
                 Text("Start from", Modifier.padding(top = 8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    templates.forEachIndexed { i, (label, _) -> FilterChip(pick == i, { pick = i; if (name.isBlank() && i > 0) name = RunInput.projectName(label) }, { Text(label) }) }
+                    templates.forEachIndexed { i, (label, _) -> FilterChip(pick == i, {
+                        name = templateName(name, templates[pick].first, label.takeIf { i > 0 })
+                        pick = i
+                    }, { Text(label) }) }
                 }
             }
         },

@@ -1,6 +1,7 @@
 package dev.mxd.engine
 
 import dev.mxd.engine.core.*
+import dev.mxd.engine.ui.templateName
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -23,6 +24,13 @@ class CoreTest {
         assertEquals(listOf("docker", "run", "-it", "alpine"), (RunInput.parse("docker run -it alpine") as RunInput.Interactive).argv)
         assertTrue(RunInput.parse("docker run 'x") is RunInput.Invalid)
         assertTrue(RunInput.parse("") is RunInput.Invalid)
+    }
+
+    @Test fun projectNameFollowsTheTemplate() {
+        assertEquals("uptime-kuma", templateName("", "Empty", "Uptime Kuma"))
+        assertEquals(RunInput.projectName("Gitea"), templateName("uptime-kuma", "Uptime Kuma", "Gitea"))
+        assertEquals("", templateName("uptime-kuma", "Uptime Kuma", null))
+        assertEquals("mine", templateName("mine", "Uptime Kuma", "Gitea"))
     }
 
     @Test fun links() {

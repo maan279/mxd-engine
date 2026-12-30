@@ -24,8 +24,8 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 | 2 | Kernel gaps written down | done, above |
 | 3 | Engine reaches "Running" | done. Docker 29.10.2, Compose 5.8.1, no SELinux denials seen after the first start. First start after an engine update 7.8 s, normal start 5.4 s. The very first start on an empty disk was not timed |
 | 4 | nginx on a port, and on port 80 | both answer 200 on 127.0.0.1 with `curl`, and are closed on the Wi-Fi address with sharing off. The owner opened port 8080 in the phone's browser and saw the nginx page |
-| 5 | Project from a template | not tested |
-| 6 | Terminal with the owner's keyboard | not tested |
+| 5 | Project from a template | done by the owner in the app: created, started, stopped and deleted. Its volume was kept, as the app says when deleting. Found: switching templates kept the first one's name. Fixed, not yet tested on the phone |
+| 6 | Terminal with the owner's keyboard | done, the owner says typing, keys, paste, `nano` and `htop` work |
 | 7 | `drive.py` | done: 29 passed, 0 failed, 2 skipped (cpu and pids limits, which Android keeps) |
 | 8 | 30 minutes screen off, Wi-Fi to mobile data | not tested |
 | 9 | Stop and start keeps data, nothing left behind | done. Clean stop takes 2 s and leaves no process, loop device, mount, control group or `binfmt_misc` entry. Containers, images and `/root` survived a stop, an engine update and a force-stop. `htop` was reinstalled after the update |
@@ -41,4 +41,4 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 ## Next
 
-Needs the owner's hands: a template project (5), the terminal keyboard (6), 30 minutes with the screen off and a change to mobile data (8), and hotspot and VPN (10). Then phase 2.
+Needs the owner's hands: 30 minutes with the screen off and a change to mobile data (8), and hotspot and VPN (10). Then phase 2.
