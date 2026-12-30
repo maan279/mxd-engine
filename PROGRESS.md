@@ -6,7 +6,7 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 - GitHub repository made, signing keys made and stored as repository secrets. The keys are in `~/mxd-engine-keys` on the phone; the owner must back them up.
 - GitHub build passes since `21dd7c1`. Two fixes were needed: a test that started in `/root`, and `hashFiles`, which stops at the `bin/runc` link.
-- The phone runs GitHub's version code 9, commit `1bf6629`, signed with the release key.
+- The phone runs GitHub's version code 16 (run 52769000949), signed with the release key. It replaced the running engine within 22 s; containers with a restart policy came back by themselves and nothing was lost.
 - GitHub's file storage gives this phone only about 15 to 20 KB/s per connection, and connections drop. `scripts/fetch-artifact.py` uses eight at once and tries pieces again.
 
 ## This phone's kernel (read through root)
@@ -46,13 +46,13 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 | Part | State |
 | --- | --- |
-| Phone folder as `/phone` | Written. `TestShareForReal` passes on the phone. The picker in the app is not tried yet |
-| Tool store, image import and export | Written. The engine's side is tested on the phone, the screens are not |
-| AI agent workbench | Ran on the phone as one project: Agent SDK and CLI, LiteLLM (test model), LangGraph with PostgreSQL, Neo4j and tmux pass. Kali runs, has internet and can't reach the databases by name or address. The first MCP check failed because the check used the old name of a class; fixed, see below for the repeat |
-| Container users from 10000 up | Android dropped their traffic. Found through LiteLLM (user 65532). With `users.go` all ten tested user numbers work, and a stress test passes as user 0 and 65532 |
+| Phone folder as `/phone` | Written. `TestShareForReal` passes on the phone. On version code 16 `/phone` shows the "sharing is off" note and can't be written. The picker in the app is not tried yet |
+| Tool store, image import and export | Written. The engine's side is tested on the phone (Kali was installed with `tool-install`), the screens are not |
+| AI agent workbench | Ran on the phone as one project: Agent SDK and CLI, LiteLLM (test model), LangGraph with PostgreSQL, Neo4j and tmux pass. Kali runs, has internet and can't reach the databases by name or address. The first MCP check failed because the check used the old name of a class; fixed, and all 6 checks pass |
+| Container users from 10000 up | Android dropped their traffic. Found through LiteLLM (user 65532). With `users.go` all ten tested user numbers work, and a stress test passes as user 0 and 65532. Repeated on version code 16 |
 
 Other finds: `pip` gives up with a false version conflict when one download fails, so the workbench uses `uv` with retries.
 
 ## Next
 
-Phase 1 is done. Phase 2, in the order of `CLAUDE.md`: sharing a phone folder with containers comes first.
+Needs the owner's hands: pick a folder on the Engine tab; look at Projects > Tools; try Import and Save on the Images tab. Then the next part of phase 2 in `CLAUDE.md`: images that must be process 1.
