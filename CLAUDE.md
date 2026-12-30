@@ -151,7 +151,7 @@ To build a full APK on the phone, run `tools/get-engine.sh` first. It downloads 
 
 `gh workflow run build.yml` also runs all Docker checks in the virtual phone. Do that after changing anything in `engine/`. The first run builds the test kernel and is slow.
 
-For a quick test of a change in `engine/agent` that only concerns the phone side, skip the download: build it with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '-s -w'`, replace `lib/arm64-v8a/libmxd.so` in the last APK, then `zipalign -p 4` and sign it with the release key. The copy inside `system.img` stays the old one, so install a GitHub build afterwards.
+For a quick test of a change in `engine/agent` that only concerns the phone side, skip the download: build it with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '-s -w'`, replace `lib/arm64-v8a/libmxd.so` in the last APK, then `zipalign -p 4` and sign it with the release key. The copy inside `system.img` and the engine's version stay the old ones, so stop the engine in the app and start it again, or the app takes hold of the old one. Install a GitHub build afterwards.
 
 ## Debugging on the phone
 
