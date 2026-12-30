@@ -24,6 +24,9 @@ data class EngineStatus(
     val diskFree: Long, val diskTotal: Long, val memAvailable: Long, val memTotal: Long, val uptime: Int,
 )
 
+/** What containers have used: memory in bytes, processor time in microseconds since each one started. */
+data class Usage(val time: Long, val cpus: Int, val containers: Map<String, Pair<Long, Long>>)
+
 /** A port a container publishes. [open] is false when the phone could not open it. */
 data class PublishedPort(val port: Int, val proto: String, val container: String, val open: Boolean)
 
@@ -62,6 +65,13 @@ class EngineApi(private val token: String, private val port: Int = PORT) {
 
     fun ports(): List<PublishedPort> = JSONArray(request("GET", "/_engine/ports")).objects().map {
         PublishedPort(it.getInt("port"), it.getString("proto"), it.getString("name"), it.optBoolean("open"))
+    }
+
+    fun usage(): Usage = JSONObject(request("GET", "/_engine/stats")).run {
+        val all = getJSONObject("containers")
+        Usage(getLong("time"), getInt("cpus"), all.keys().asSequence().associateWith { id ->
+            all.getJSONObject(id).run { getLong("memory") to getLong("cpu") }
+        })
     }
 
     fun containers(): List<Container> = JSONArray(request("GET", "/containers/json?all=1")).objects().map {

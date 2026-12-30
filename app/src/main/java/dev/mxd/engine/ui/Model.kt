@@ -9,6 +9,7 @@ import dev.mxd.engine.core.Engine
 import dev.mxd.engine.core.Image
 import dev.mxd.engine.core.RunInput
 import dev.mxd.engine.core.Tool
+import dev.mxd.engine.core.Usage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +28,16 @@ class Task(val title: String) {
     var job: Job? = null
 }
 
+/** Memory in bytes, and the share of the whole processor in percent. */
+data class Load(val memory: Long, val cpu: Float)
+
+/** Turns two readings into a load. The first reading has nothing to compare with, so it shows no processor use. */
+internal fun loads(before: Usage?, now: Usage): Map<String, Load> = now.containers.mapValues { (id, use) ->
+    val span = now.time - (before?.time ?: now.time)
+    val spent = before?.containers?.get(id)?.let { use.second - it.second } ?: 0
+    Load(use.first, if (span > 0 && spent > 0) (100f * spent / span / now.cpus.coerceAtLeast(1)).coerceAtMost(100f) else 0f)
+}
+
 /** What the screens show. Lives as long as the app, so long downloads survive rotation. */
 class Model(val engine: Engine, private val asset: (String) -> String = { error("no tools") }) {
     private val scope: CoroutineScope = MainScope()
@@ -35,12 +46,14 @@ class Model(val engine: Engine, private val asset: (String) -> String = { error(
     var images by mutableStateOf<List<Image>>(emptyList()); private set
     var projects by mutableStateOf<List<String>>(emptyList()); private set
     var loaded by mutableStateOf(false); private set
+    var usage by mutableStateOf<Map<String, Load>>(emptyMap()); private set
+    private var lastUsage: Usage? = null
     var message by mutableStateOf<String?>(null)
     var task by mutableStateOf<Task?>(null)
     val busy = mutableStateListOf<String>()
     val terminals = mutableStateListOf<TerminalSession>()
     var terminal by mutableStateOf(0)
-    var tab by mutableStateOf(Tab.Containers)
+    var tab by mutableStateOf(Tab.Home)
 
     suspend fun poll() {
         while (true) {
@@ -53,9 +66,16 @@ class Model(val engine: Engine, private val asset: (String) -> String = { error(
         withContext(Dispatchers.IO) { runCatching { Triple(api.containers(), api.images(), api.projects()) } }.onSuccess { (c, i, p) ->
             containers = c.sortedWith(compareBy({ !it.running }, { it.project ?: it.name }, { it.name })); images = i; projects = p; loaded = true
         }
+        withContext(Dispatchers.IO) { runCatching { api.usage() } }.onSuccess { usage = loads(lastUsage, it); lastUsage = it }
+    }
+
+    /** Fills the screens without an engine, for the pictures the tests make. */
+    internal fun show(c: List<Container>, i: List<Image>, p: List<String>, u: Map<String, Load>) {
+        containers = c; images = i; projects = p; usage = u; loaded = true
     }
 
     fun reset() {
+        usage = emptyMap(); lastUsage = null
         containers = emptyList(); images = emptyList(); projects = emptyList(); loaded = false
         terminals.forEach { it.close() }; terminals.clear(); terminal = 0
     }
@@ -123,9 +143,18 @@ class Model(val engine: Engine, private val asset: (String) -> String = { error(
         after = { code -> if (code == 0) act(name) { api.deleteProject(name) } },
     )
 
+    fun updateProject(name: String) = run(
+        "Update $name", listOf("sh", "-c", "docker compose --progress plain pull --ignore-buildable && docker compose --progress plain up -d --build"), name,
+    )
+
+    fun projectLogs(name: String) =
+        openTerminal("$name log", listOf("docker", "compose", "--project-directory", "/data/projects/$name", "logs", "-f", "--tail", "200"))
+
     // ---- Tools ----
 
     val tools: List<Tool> by lazy { Tool.parse(asset("tools/catalog.json")) }
+
+    fun toolName(id: String): String? = runCatching { tools }.getOrNull()?.firstOrNull { it.id == id }?.name
 
     fun installTool(t: Tool, answers: Map<String, String>) = run("Install ${t.name}", listOf("sh", "/usr/lib/mxd/tool-install", t.id), before = {
         t.files.forEach { api.writeFile(t.id, asset("tools/${t.id}/$it"), it) }

@@ -3,77 +3,94 @@ package dev.mxd.engine.ui
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.mxd.engine.core.Tool
 
+private val icons = mapOf(
+    "ai-agents" to Icons.Outlined.SmartToy, "kali" to Icons.Outlined.Security, "postgres" to Icons.Outlined.Storage,
+    "neo4j" to Icons.Outlined.Hub, "litellm" to Icons.Outlined.AltRoute,
+)
+
 @Composable
-internal fun StoreScreen(m: Model, onClose: () -> Unit) {
-    BackHandler(onBack = onClose)
-    val tools = remember { m.tools }
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { Title("Tools") { IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close") } } }
-        item { Muted("Tap Install and the engine downloads what the tool needs. Use Wi-Fi for the big ones.", Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
-        items(tools, key = { it.id }) { ToolRow(m, it) }
+internal fun StoreScreen(m: Model) {
+    val (installed, rest) = m.tools.partition { it.id in m.projects }
+    val hues = projectHues(m)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+        item { Title("Tools") }
+        items(installed, key = { it.id }) { t -> ToolRow(m, t, hue(hues.getValue(t.id))) }
+        if (rest.isNotEmpty()) item {
+            Column(Modifier.padding(start = 24.dp, end = 24.dp, top = if (installed.isEmpty()) 0.dp else 24.dp, bottom = 8.dp)) {
+                if (installed.isNotEmpty()) Text("Ready to install", style = MaterialTheme.typography.titleLarge)
+                Muted("The engine downloads what each tool needs. Use Wi-Fi for the big ones.")
+            }
+        }
+        items(rest, key = { it.id }) { t -> ToolRow(m, t, null) }
     }
 }
 
+/** [color] is the project's colour once the tool is installed. */
 @Composable
-private fun ToolRow(m: Model, t: Tool) {
+private fun ToolRow(m: Model, t: Tool, color: Color?) {
     val context = LocalContext.current
     val mine = m.containers.filter { it.project == t.id }
     val running = mine.count { it.running }
-    val installed = t.id in m.projects
     var install by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf(false) }
     var passwords by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp, 28.dp).background(paintFor(t.id)))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(t.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                Muted(
-                    when {
-                        !installed -> "Takes about ${t.size} of storage and ${t.memory} of memory"
-                        mine.isEmpty() -> "Not finished"
-                        else -> "$running of ${mine.size} running"
+    var more by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp)) {
+        Box(
+            Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(color?.copy(alpha = 0.18f) ?: MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icons[t.id] ?: Icons.Outlined.Widgets, null, tint = color ?: MaterialTheme.colorScheme.onSurfaceVariant) }
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(t.name, style = MaterialTheme.typography.titleMedium)
+            Muted(
+                when {
+                    color == null -> t.summary
+                    mine.isEmpty() -> "Not finished"
+                    running == 0 -> "Stopped"
+                    running == mine.size -> "Running"
+                    else -> "$running of ${mine.size} running"
+                }
+            )
+            if (color == null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${t.size} storage, ${t.memory} memory", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                Button(onClick = { install = true }) { Text("Install") }
+            } else Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (mine.isEmpty()) Button(onClick = { m.continueInstall(t) }) { Text("Continue installing") }
+                else if (running == 0) Button(onClick = { m.compose(t.id, "Start", "up", "-d") }) { Text("Start") }
+                if (running > 0 && t.port > 0) Button(onClick = { openPort(context, t.port) }) { Text("Open") }
+                if (running > 0 && t.shell.isNotEmpty()) FilledTonalButton(onClick = { m.toolShell(t) }) { Text("Terminal") }
+                Box {
+                    IconButton(onClick = { more = true }) { Icon(Icons.Outlined.MoreVert, "More for ${t.name}") }
+                    DropdownMenu(more, { more = false }) {
+                        if (running in 1 until mine.size) DropdownMenuItem({ Text("Start the rest") }, { more = false; m.compose(t.id, "Start", "up", "-d") }, leadingIcon = { Icon(Icons.Outlined.PlayArrow, null) })
+                        if (running > 0) DropdownMenuItem({ Text("Stop") }, { more = false; m.compose(t.id, "Stop", "stop") }, leadingIcon = { Icon(Icons.Outlined.Stop, null) })
+                        if (t.secrets.isNotEmpty()) DropdownMenuItem({ Text("Passwords") }, { more = false; passwords = true }, leadingIcon = { Icon(Icons.Outlined.Key, null) })
+                        DropdownMenuItem({ Text("Remove") }, { more = false; remove = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null) })
                     }
-                )
+                }
             }
-            if (!installed) Button(onClick = { install = true }) { Text("Install") }
-        }
-        Text(t.summary, Modifier.padding(top = 6.dp))
-        if (installed) Row(Modifier.horizontalScroll(rememberScrollState())) {
-            if (mine.isEmpty()) TextButton(onClick = { m.continueInstall(t) }) { Text("Continue installing") }
-            else if (running < mine.size) TextButton(onClick = { m.compose(t.id, "Start", "up", "-d") }) { Text("Start") }
-            if (running > 0) {
-                if (t.port > 0) TextButton(onClick = { openPort(context, t.port) }) { Text("Open") }
-                if (t.shell.isNotEmpty()) TextButton(onClick = { m.toolShell(t) }) { Text("Terminal") }
-                TextButton(onClick = { m.compose(t.id, "Stop", "stop") }) { Text("Stop") }
-            }
-            if (t.secrets.isNotEmpty()) TextButton(onClick = { passwords = true }) { Text("Passwords") }
-            TextButton(onClick = { remove = true }) { Text("Remove") }
         }
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     if (install) InstallDialog(t, { install = false }) { m.installTool(t, it) }
     if (remove) RemoveDialog(t, { remove = false }) { m.removeTool(t, it) }
     if (passwords) PasswordsDialog(m, t) { passwords = false }

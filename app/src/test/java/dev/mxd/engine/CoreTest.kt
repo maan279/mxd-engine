@@ -1,7 +1,7 @@
 package dev.mxd.engine
 
 import dev.mxd.engine.core.*
-import dev.mxd.engine.ui.templateName
+import dev.mxd.engine.ui.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -31,6 +31,30 @@ class CoreTest {
         assertEquals(RunInput.projectName("Gitea"), templateName("uptime-kuma", "Uptime Kuma", "Gitea"))
         assertEquals("", templateName("uptime-kuma", "Uptime Kuma", null))
         assertEquals("mine", templateName("mine", "Uptime Kuma", "Gitea"))
+    }
+
+    @Test fun processorUseNeedsTwoReadings() {
+        val a = Usage(1_000_000, 8, mapOf("x" to (500L to 100L)))
+        assertEquals(Load(500, 0f), loads(null, a)["x"])
+        val b = Usage(2_000_000, 8, mapOf("x" to (600L to 2_000_100L), "new" to (1L to 9L)))
+        assertEquals(mapOf("x" to Load(600, 25f), "new" to Load(1, 0f)), loads(a, b))
+        // A restarted container counts from zero again.
+        assertEquals(0f, loads(b, Usage(3_000_000, 8, mapOf("x" to (5L to 7L))))["x"]!!.cpu)
+    }
+
+    @Test fun projectsKeepTheirOwnColours() {
+        val h = hueIndexes(listOf("kali", "postgres", "neo4j", "ai-agents", "web", "shop"))
+        assertEquals(6, h.values.toSet().size)
+        assertEquals(h, hueIndexes(listOf("shop", "web", "ai-agents", "neo4j", "postgres", "kali")))
+        assertEquals(9, hueIndexes((1..9).map { "p$it" }).size)
+    }
+
+    @Test fun containersAreGroupedByProject() {
+        fun c(name: String, state: String, project: String?) = Container(name, name, "i", state, "", project)
+        val g = groups(listOf("a", "idle"), listOf(c("a-1", "running", "a"), c("a-2", "exited", "a"), c("solo", "running", null)))
+        assertEquals(listOf("a", "solo", "idle"), g.map { it.key })
+        assertEquals(1, g[0].running)
+        assertNull(g[1].project)
     }
 
     @Test fun links() {

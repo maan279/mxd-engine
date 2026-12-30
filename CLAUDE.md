@@ -65,13 +65,14 @@ App (Kotlin, Compose)
 | `app/src/main/assets/tools/` | The tools of the store: `catalog.json` and one folder of project files for each |
 | `app/.../core/Tools.kt`, `ui/Store.kt` | The store: installs a tool as a project, makes its passwords |
 | `engine/rootfs/usr/lib/mxd/tool-install` | Downloads and starts a tool inside the engine, with retries. Goes on without the app |
-| `app/.../ui/` | Screens, and a small terminal emulator written for this app |
+| `app/.../ui/` | Screens (`Home.kt`, `Store.kt`, `Screens.kt`), `Theme.kt`, and a small terminal emulator written for this app |
 | `engine/agent/native.go` | The phone side: checks, mounts, namespaces, start and stop |
 | `engine/agent/holder.go` | Follows the app: stop, killed app, taking hold again |
 | `engine/agent/forward.go` | Published ports and sharing changes while running |
 | `engine/agent/dns.go` | Follows the phone's network and passes on its name server |
 | `engine/agent/share.go` | Shows the one phone folder the owner picked to containers, as `/phone` |
 | `engine/agent/users.go` | Makes and accepts connections for container users that Android's traffic filter blocks |
+| `engine/agent/stats.go` | Live memory and processor use of each container, read from the control groups |
 | `engine/agent/runc.go` | **The masking layer for containers** |
 | `engine/agent/filter.go` | Drops limits Android keeps for itself from Docker API calls |
 | `engine/agent/server.go` | `/_engine/...` is ours, everything else goes to the Docker API |
@@ -117,6 +118,7 @@ While the engine runs: a control group `/sys/fs/cgroup/mxd`, two loop devices, o
 - **DNS comes from Android** and follows network changes. The root side asks Android itself (`engine/agent/dns.go`), tries the servers and gives the first that answers to `slirp4netns`. It can't be left to the app: Infinix freezes it in the background although its foreground service runs. Never let the engine depend on the app being awake. The servers the app writes to `native.json` are only for the start and as a fallback.
 - **The phone folder goes through a small FUSE file system** (`engine/agent/share.go`), on by choice and read only by default. Android's storage refuses every user except root and its own, so a plain mount would fail for most containers. It works on Android's storage view (`/mnt/user/...`), not on `/data/media`: there, other apps kept seeing deleted files and could be locked out. The owner agreed to this on 2026-12-30. To test it for real, see `TestShareForReal`.
 - **Tools are not part of the app.** The app only carries their project files; images are downloaded, or imported from a file made with `docker save`. The owner decided on 2026-12-30 that the engine itself stays inside the APK (about 121 MB). Only list a tool after it ran on a real phone, and give the measured size and memory.
+- **The look.** Four tabs: Home, Tools, Terminal, Engine. Home answers "what runs, and what does it cost my phone": one memory bar, one section for each project. A project has one colour everywhere, and those colours are used for nothing else. Yellow is for the main action. Lists sit straight on the background instead of in cards; details open in a sheet. The typeface is Instrument Sans (`licenses/`). `PreviewTest` saves pictures of all screens, dark, light and small with large text; GitHub keeps them as `previews`. Look at them after every change to a screen.
 - **License GPL-3.0.** Don't copy code from Podroid: it is listed as GPL-2.0.
 
 - **One name in dockerd is changed** on kernels without PID namespaces, at the first start (`engine/agent/dockerd.go`). Docker's builder looks at `/proc/N/ns/pid` and refuses to start without it. The copy looks at another file of the same kind. Everything else is Docker's official build. If a new Docker version drops that lookup, the official file is used as it is.

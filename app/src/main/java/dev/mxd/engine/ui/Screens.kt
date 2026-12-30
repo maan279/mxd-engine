@@ -12,7 +12,7 @@ import android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,9 +30,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -49,9 +51,8 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 enum class Tab(val label: String, val icon: ImageVector) {
-    Containers("Containers", Icons.Outlined.ViewAgenda),
-    Projects("Projects", Icons.Outlined.AccountTree),
-    Images("Images", Icons.Outlined.Layers),
+    Home("Home", Icons.Outlined.ViewAgenda),
+    Tools("Tools", Icons.Outlined.Widgets),
     Terminal("Terminal", Icons.Outlined.Terminal),
     Engine("Engine", Icons.Outlined.Tune),
 }
@@ -66,11 +67,11 @@ fun MainScreen(m: Model) {
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
                         selected = m.tab == t, onClick = { m.tab = t }, icon = { Icon(t.icon, null) },
-                        label = { Text(t.label, maxLines = 1, fontSize = 11.sp) },
+                        label = { Text(t.label, maxLines = 1) },
                     )
                 }
             }
@@ -81,9 +82,8 @@ fun MainScreen(m: Model) {
                 m.tab == Tab.Engine -> EngineScreen(m, state)
                 !running -> StartScreen(m, state)
                 else -> when (m.tab) {
-                    Tab.Containers -> ContainersScreen(m)
-                    Tab.Projects -> ProjectsScreen(m)
-                    Tab.Images -> ImagesScreen(m)
+                    Tab.Home -> HomeScreen(m, state as EngineState.Running)
+                    Tab.Tools -> StoreScreen(m)
                     else -> TerminalScreen(m)
                 }
             }
@@ -94,8 +94,8 @@ fun MainScreen(m: Model) {
 
 @Composable
 internal fun Title(text: String, action: @Composable RowScope.() -> Unit = {}) =
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
         action()
     }
 
@@ -105,8 +105,9 @@ internal fun Muted(text: String, modifier: Modifier = Modifier) =
 
 @Composable
 private fun StartScreen(m: Model, state: EngineState) = Column(
-    Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Bottom,
+    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
 ) {
+    Boxes(state is EngineState.Starting, Modifier.padding(top = 56.dp, bottom = 48.dp).size(176.dp))
     val heading = when (state) {
         is EngineState.Starting -> state.step
         EngineState.Stopping -> "Stopping"
@@ -119,7 +120,7 @@ private fun StartScreen(m: Model, state: EngineState) = Column(
         is EngineState.Failed -> state.message
         else -> "Start it to run containers. It keeps running until you stop it, and everything in it is kept."
     }
-    Text(heading, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+    Text(heading, style = MaterialTheme.typography.displaySmall)
     Spacer(Modifier.height(12.dp))
     Muted(detail)
     Spacer(Modifier.height(24.dp))
@@ -130,89 +131,22 @@ private fun StartScreen(m: Model, state: EngineState) = Column(
     }
 }
 
-// ---- Containers: a stack of painted blocks, one per container ----
-
+/** The boxes of the app's icon. They are unlit while the engine is off, and light up in turn while it starts. */
 @Composable
-private fun ContainersScreen(m: Model) {
-    var open by rememberSaveable { mutableStateOf<String?>(null) }
-    val ports by m.engine.ports.collectAsState()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Title("Containers") }
-        item { RunBox(m) }
-        if (m.loaded && m.containers.isEmpty()) item {
-            Muted("Nothing here yet. Try nginx, or paste a docker run command from any project's page.", Modifier.padding(20.dp))
-        }
-        items(m.containers, key = { it.id }) { c ->
-            ContainerBlock(m, c, open == c.id, ports.filter { it.container == c.name }) { open = if (open == c.id) null else c.id }
+private fun Boxes(starting: Boolean, modifier: Modifier) {
+    val unlit = MaterialTheme.colorScheme.surfaceContainerHighest
+    val lit = listOf(hue(1), hue(2), hue(0), Color(0xFFFFC857))
+    // From the bottom up, as they would be stacked: left, top, width on a grid of 44 by 44.
+    val places = listOf(Triple(0f, 32f, 20f), Triple(24f, 32f, 20f), Triple(0f, 16f, 44f), Triple(12f, 0f, 28f))
+    val at = if (starting) rememberInfiniteTransition(label = "boxes").animateFloat(
+        0f, 5f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "at",
+    ).value else 0f
+    Canvas(modifier) {
+        val u = size.width / 44f
+        places.forEachIndexed { i, (x, y, w) ->
+            drawRoundRect(lerp(unlit, lit[i], (at - i).coerceIn(0f, 1f)), Offset(x * u, y * u), Size(w * u, 12 * u), CornerRadius(2.4f * u))
         }
     }
-}
-
-@Composable
-private fun RunBox(m: Model) {
-    var text by rememberSaveable { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-        OutlinedTextField(
-            text, { text = it; error = null }, Modifier.fillMaxWidth(), maxLines = 6, isError = error != null,
-            label = { Text("Image, docker command or link") }, textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp),
-            supportingText = { Text(error ?: "Links can be a compose file or a repository that has one") },
-            trailingIcon = {
-                FilledIconButton(onClick = { error = m.runInput(text); if (error == null) text = "" }, enabled = text.isNotBlank()) {
-                    Icon(Icons.Outlined.PlayArrow, "Run")
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun ContainerBlock(m: Model, c: Container, open: Boolean, ports: List<PublishedPort>, onClick: () -> Unit) {
-    val paint = if (c.running) paintFor(c.project ?: c.name) else MaterialTheme.colorScheme.surfaceContainerHigh
-    val ink = if (c.running) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-    val context = LocalContext.current
-    var confirm by remember { mutableStateOf(false) }
-    Box(Modifier.padding(horizontal = 16.dp, vertical = 2.dp).fillMaxWidth().background(paint).clickable(onClick = onClick).animateContentSize()) {
-        // The ribs of a shipping container's side wall.
-        Canvas(Modifier.matchParentSize()) {
-            val step = 12.dp.toPx()
-            var x = 0f
-            while (x < size.width) { drawRect(Color.Black.copy(alpha = 0.07f), Offset(x, 0f), Size(step / 2, size.height)); x += step }
-        }
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(c.name, color = ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(c.status, color = ink.copy(alpha = 0.85f), fontSize = 13.sp)
-                }
-                ports.firstOrNull { it.proto == "tcp" && it.open }?.let { f ->
-                    TextButton(onClick = { openPort(context, f.port) }) { Text("Open :${f.port}", color = ink) }
-                }
-                if (c.id in m.busy) CircularProgressIndicator(Modifier.size(20.dp), color = ink, strokeWidth = 2.dp)
-            }
-            if (open) {
-                Spacer(Modifier.height(10.dp))
-                Text(c.image, color = ink, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-                ports.forEach {
-                    val note = if (it.open) "" else ", not open because another app on the phone uses it"
-                    Text("Port ${it.port} (${it.proto})$note", color = ink, fontSize = 13.sp)
-                }
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp)) {
-                    val colors = ButtonDefaults.textButtonColors(contentColor = ink)
-                    @Composable fun act(label: String, run: () -> Unit) = TextButton(run, enabled = c.id !in m.busy, colors = colors) { Text(label) }
-                    if (c.state == "paused") act("Unpause") { m.containerAction(c, "unpause") }
-                    if (c.running) {
-                        act("Stop") { m.containerAction(c, "stop") }
-                        act("Restart") { m.containerAction(c, "restart") }
-                        act("Shell") { m.shell(c) }
-                    } else if (c.state != "paused") act("Start") { m.containerAction(c, "start") }
-                    act("Log") { m.logs(c) }
-                    act("Delete") { confirm = true }
-                }
-            }
-        }
-    }
-    if (confirm) Confirm("Delete ${c.name}?", "The container and anything saved only inside it are deleted. Volumes are kept.", "Delete", { confirm = false }) { m.removeContainer(c) }
 }
 
 internal fun openPort(context: Context, port: Int) {
@@ -220,7 +154,7 @@ internal fun openPort(context: Context, port: Int) {
 }
 
 @Composable
-private fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
+internal fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
     onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(text) },
     confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(action) } },
     dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -240,56 +174,9 @@ private val templates = listOf(
     "PostgreSQL + Adminer" to "services:\n  db:\n    image: postgres:17-alpine\n    environment:\n      POSTGRES_PASSWORD: change-me\n    volumes:\n      - data:/var/lib/postgresql/data\n    restart: unless-stopped\n  adminer:\n    image: adminer\n    ports:\n      - \"8081:8080\"\n    depends_on:\n      - db\nvolumes:\n  data:\n",
 )
 
-@Composable
-private fun ProjectsScreen(m: Model) {
-    var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    var creating by remember { mutableStateOf(false) }
-    var draft by rememberSaveable { mutableStateOf<String?>(null) }
-    var store by rememberSaveable { mutableStateOf(false) }
-    if (store) { StoreScreen(m) { store = false }; return }
-    val name = editing
-    if (name != null) { Editor(m, name, draft) { editing = null; draft = null }; return }
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Title("Projects") {
-                OutlinedButton(onClick = { creating = true }) { Text("New") }
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { store = true }) { Text("Tools") }
-            }
-        }
-        if (m.projects.isEmpty()) item { Muted("A project is a compose file and its containers. Install one from Tools, create your own, or paste a link on the Containers tab.", Modifier.padding(20.dp)) }
-        items(m.projects) { p ->
-            val mine = m.containers.filter { it.project == p }
-            var delete by remember { mutableStateOf(false) }
-            Column(Modifier.fillMaxWidth().clickable { editing = p }.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp, 28.dp).background(paintFor(p)))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(p, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                        Muted(if (mine.isEmpty()) "Not started" else "${mine.count { it.running }} of ${mine.size} running")
-                    }
-                }
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    TextButton(onClick = { m.compose(p, "Start", "up", "-d", "--build") }) { Text("Start") }
-                    TextButton(onClick = { m.compose(p, "Stop", "stop") }, enabled = mine.any { it.running }) { Text("Stop") }
-                    TextButton(onClick = {
-                        m.run("Update $p", listOf("sh", "-c", "docker compose --progress plain pull --ignore-buildable && docker compose --progress plain up -d --build"), p)
-                    }) { Text("Update") }
-                    TextButton(onClick = { m.openTerminal("$p log", listOf("docker", "compose", "--project-directory", "/data/projects/$p", "logs", "-f", "--tail", "200")) }, enabled = mine.isNotEmpty()) { Text("Logs") }
-                    TextButton(onClick = { delete = true }) { Text("Delete") }
-                }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            if (delete) Confirm("Delete $p?", "Its containers and project files are deleted. Named volumes are kept.", "Delete", { delete = false }) { m.deleteProject(p) }
-        }
-    }
-    if (creating) NewProject(m.projects, { creating = false }) { n, text -> creating = false; draft = text; editing = n }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NewProject(existing: List<String>, onDismiss: () -> Unit, onCreate: (String, String) -> Unit) {
+internal fun NewProject(existing: List<String>, onDismiss: () -> Unit, onCreate: (String, String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var pick by remember { mutableIntStateOf(0) }
     val clean = RunInput.projectName(name)
@@ -315,17 +202,17 @@ private fun NewProject(existing: List<String>, onDismiss: () -> Unit, onCreate: 
 }
 
 @Composable
-private fun Editor(m: Model, name: String, draft: String?, onClose: () -> Unit) {
+internal fun Editor(m: Model, name: String, draft: String?, onClose: () -> Unit) {
     var text by rememberSaveable(name) { mutableStateOf(draft) }
     LaunchedEffect(name) { if (text == null) text = m.readProject(name) }
     androidx.activity.compose.BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize()) {
         Title(name) { IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close") } }
         OutlinedTextField(
-            text ?: "", { text = it }, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), enabled = text != null,
+            text ?: "", { text = it }, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), enabled = text != null,
             label = { Text("compose.yaml") }, textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
         )
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = { m.saveProject(name, text!!, false); onClose() }, Modifier.weight(1f), enabled = text != null) { Text("Save") }
             Button(onClick = { m.saveProject(name, text!!, true); onClose() }, Modifier.weight(1f), enabled = text != null) { Text("Save and start") }
         }
@@ -342,7 +229,7 @@ private fun TaskDialog(t: Task, onDismiss: () -> Unit) {
             Column {
                 when (t.exit) {
                     null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    0 -> Text("Done", color = MaterialTheme.colorScheme.secondary)
+                    0 -> Text("Done", color = MaterialTheme.colorScheme.tertiary)
                     else -> Text("Failed with code ${t.exit}", color = MaterialTheme.colorScheme.error)
                 }
                 SelectionContainer(Modifier.padding(top = 12.dp).heightIn(max = 360.dp).verticalScroll(scroll)) {
@@ -358,7 +245,8 @@ private fun TaskDialog(t: Task, onDismiss: () -> Unit) {
 // ---- Images ----
 
 @Composable
-private fun ImagesScreen(m: Model) {
+private fun ImagesScreen(m: Model, onClose: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onClose)
     val context = LocalContext.current
     var saving by remember { mutableStateOf<String?>(null) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -372,14 +260,17 @@ private fun ImagesScreen(m: Model) {
         if (uri != null && tag != null) m.exportImage(tag) { context.contentResolver.openOutputStream(uri) }
     }
     LazyColumn(Modifier.fillMaxSize()) {
-        item { Title("Images") {
-            TextButton(onClick = { open.launch(arrayOf("*/*")) }) { Text("Import") }
-            TextButton(onClick = { m.run("Clean up", listOf("docker", "system", "prune", "-f")) }) { Text("Clean up") }
-        } }
-        if (m.loaded && m.images.isEmpty()) item { Muted("Images you run are kept here, so they start faster next time. Import adds one from a file that was made with docker save.", Modifier.padding(20.dp)) }
+        item { Title("Images") { IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close") } } }
+        item {
+            Row(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = { open.launch(arrayOf("*/*")) }) { Text("Import") }
+                FilledTonalButton(onClick = { m.run("Clean up", listOf("docker", "system", "prune", "-f")) }) { Text("Clean up unused") }
+            }
+        }
+        if (m.loaded && m.images.isEmpty()) item { Muted("Images you run are kept here, so they start faster next time. Import adds one from a file that was made with docker save.", Modifier.padding(24.dp)) }
         items(m.images, key = { it.id }) { i ->
             val c = LocalContext.current
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(i.tags.firstOrNull() ?: "Untagged ${i.id.removePrefix("sha256:").take(12)}", maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                     Muted(Formatter.formatShortFileSize(c, i.size))
@@ -396,9 +287,9 @@ private fun ImagesScreen(m: Model) {
 // ---- Terminal ----
 
 @Composable
-private fun TerminalScreen(m: Model) {
+private fun TerminalScreen(m: Model) = MxdTheme(dark = true) {
     LaunchedEffect(Unit) { if (m.terminals.isEmpty()) m.openTerminal() }
-    val session = m.terminals.getOrNull(m.terminal) ?: return
+    val session = m.terminals.getOrNull(m.terminal) ?: return@MxdTheme
     var ctrl by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<TerminalView?>(null) }
     Column(Modifier.fillMaxSize().background(Color(TerminalView.BG))) {
@@ -420,7 +311,7 @@ private fun TerminalScreen(m: Model) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             @Composable fun k(label: String, on: Boolean = false, run: (TerminalView) -> Unit) = TextButton(
                 { view?.let(run) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.widthIn(min = 44.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = Color(if (on) 0xFFE2B13C.toInt() else TerminalView.FG)),
+                colors = ButtonDefaults.textButtonColors(contentColor = Color(if (on) 0xFFFFC857.toInt() else TerminalView.FG)),
             ) { Text(label) }
             k("Esc") { it.send("\u001b") }
             k("Tab") { it.send("\t") }
@@ -455,75 +346,81 @@ private fun EngineScreen(m: Model, state: EngineState) {
         }
     }
     var log by remember { mutableStateOf<String?>(null) }
+    var images by rememberSaveable { mutableStateOf(false) }
     val on = state is EngineState.Running || state is EngineState.Starting
     fun copy(label: String, text: String) = context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
 
+    if (images && state is EngineState.Running) { ImagesScreen(m) { images = false }; return }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-        Title("Engine") {
-            if (on) OutlinedButton(onClick = m.engine::stop) { Text("Stop engine") }
-            else Button(onClick = m.engine::start, enabled = state !is EngineState.Stopping) { Text("Start engine") }
-        }
-        Column(Modifier.padding(horizontal = 20.dp)) {
+        Title(
             when (state) {
-                is EngineState.Running -> {
-                    val i = state.info
-                    Text("Docker ${i.docker}, Compose ${i.compose}")
-                    Muted("${Formatter.formatShortFileSize(context, i.memAvailable)} of ${Formatter.formatShortFileSize(context, i.memTotal)} memory free")
-                    Muted("${Formatter.formatShortFileSize(context, i.diskTotal - i.diskFree)} of storage used")
-                }
-                is EngineState.Failed -> Text(state.message, color = MaterialTheme.colorScheme.error)
-                is EngineState.Starting -> Muted(state.step)
-                EngineState.Stopping -> Muted("Stopping")
-                EngineState.Stopped -> Muted("Off")
+                is EngineState.Running -> "Engine is running"
+                is EngineState.Starting -> "Engine is starting"
+                EngineState.Stopping -> "Engine is stopping"
+                else -> "Engine is off"
             }
-
-            Section("Storage")
-            Pick("Storage limit", "${disk.roundToInt()} GB", disk, 8f..256f, 8) { disk = maxOf(it, s.diskGb.toFloat()) }
-            if (disk.roundToInt() > s.diskGb) TextButton(onClick = { s.diskGb = disk.roundToInt(); m.message = "Storage limit saved" }) { Text("Raise limit to ${disk.roundToInt()} GB") }
-            Muted("Storage only takes the space containers really use. The limit can be raised but not lowered." + if (on) " Changes apply after a restart of the engine." else "")
-
-            Section("Phone folder")
-            val shared = folder
-            if (shared == null) {
-                Muted("Containers can't see your phone's files. Pick one folder to let them use it as /phone.")
-                TextButton(onClick = { pickFolder.launch(null) }) { Text("Pick a folder") }
-            } else {
-                Text(phoneFolderName(shared))
-                Muted("Containers find it at /phone. For example: docker run -v /phone:/data nginx")
-                Toggle(
-                    "Read only",
-                    if (readOnly) "Containers can open the files, but not change them." else "Containers can change and delete the files in this folder for good.",
-                    readOnly,
-                ) { readOnly = it; s.phoneReadOnly = it }
-                Row {
-                    TextButton(onClick = { pickFolder.launch(null) }) { Text("Pick another") }
-                    TextButton(onClick = { folder = null; s.phoneFolder = null; readOnly = true; s.phoneReadOnly = true }) { Text("Stop sharing") }
-                }
-            }
-
-            Section("Access")
-            Toggle("Share ports on this network", "Other devices on your Wi-Fi can open your containers' ports. Anyone on that network can, so use it at home.", lan) { lan = it; s.shareOnNetwork = it }
-            Toggle("Start when the phone starts", "", boot) { boot = it; s.startOnBoot = it }
-            Text("Use it from Termux", Modifier.padding(top = 12.dp))
-            Muted("Copies commands that connect Termux's docker tools to this engine. They contain your private key, so don't share them.")
-            TextButton(onClick = { copy("Termux setup", termuxSetup(s.token)); m.message = "Copied. Paste it in Termux." }) { Text("Copy setup commands") }
-
-            Section("Keep it running")
-            val power = context.getSystemService(PowerManager::class.java)
-            if (power.isIgnoringBatteryOptimizations(context.packageName)) Muted("Battery limits are off for this app.")
-            else {
-                Muted("Android may stop the engine to save battery.")
-                TextButton(onClick = {
-                    runCatching { context.startActivity(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
-                }) { Text("Allow it to run in the background") }
-            }
-
-            Section("Logs")
-            Row {
-                TextButton(onClick = { log = m.engine.log().trim().ifEmpty { "Nothing logged yet" } }) { Text("Engine log") }
-                TextButton(onClick = { m.run("Docker log", listOf("tail", "-n", "200", "/data/log/dockerd.log")) }, enabled = state is EngineState.Running) { Text("Docker log") }
-            }
+        ) {
+            if (on) FilledTonalButton(onClick = m.engine::stop) { Text("Stop") }
+            else Button(onClick = m.engine::start, enabled = state !is EngineState.Stopping) { Text("Start") }
         }
+        val text = Modifier.padding(horizontal = 24.dp)
+        when (state) {
+            is EngineState.Running -> Muted("Docker ${state.info.docker}, Compose ${state.info.compose}", text)
+            is EngineState.Failed -> Text(state.message, text, color = MaterialTheme.colorScheme.error)
+            is EngineState.Starting -> Muted(state.step, text)
+            else -> Unit
+        }
+
+        Section("Storage")
+        if (state is EngineState.Running) {
+            val used = state.info.diskTotal - state.info.diskFree
+            LinearProgressIndicator(
+                { used.toFloat() / state.info.diskTotal.coerceAtLeast(1) }, text.fillMaxWidth().padding(vertical = 6.dp).height(8.dp),
+                color = MaterialTheme.colorScheme.secondary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {},
+            )
+            Muted("${Formatter.formatShortFileSize(context, used)} of ${Formatter.formatShortFileSize(context, state.info.diskTotal)} used", text)
+            Spacer(Modifier.height(6.dp))
+            Choice(Icons.Outlined.Layers, "Images", "${m.images.size} downloaded. Import, save or delete them") { images = true }
+        }
+        Column(text) {
+            Pick("Storage limit", "${disk.roundToInt()} GB", disk, 8f..256f, 8) { disk = maxOf(it, s.diskGb.toFloat()) }
+            if (disk.roundToInt() > s.diskGb) FilledTonalButton(onClick = { s.diskGb = disk.roundToInt(); m.message = "Storage limit saved" }) { Text("Raise limit to ${disk.roundToInt()} GB") }
+            Muted("Only what containers really use takes space on the phone. The limit can be raised but not lowered." + if (on) " A change applies after you restart the engine." else "")
+        }
+
+        Section("Phone folder")
+        val shared = folder
+        if (shared == null) {
+            Muted("Containers can't see your phone's files. Pick one folder to let them use it as /phone.", text)
+            Choice(Icons.Outlined.FolderOpen, "Pick a folder", "It starts read only") { pickFolder.launch(null) }
+        } else {
+            Choice(Icons.Outlined.FolderOpen, phoneFolderName(shared), "Containers find it at /phone. Tap to pick another") { pickFolder.launch(null) }
+            Toggle(
+                "Read only",
+                if (readOnly) "Containers can open the files, but not change them." else "Containers can change and delete the files in this folder for good.",
+                readOnly, text,
+            ) { readOnly = it; s.phoneReadOnly = it }
+            TextButton(onClick = { folder = null; s.phoneFolder = null; readOnly = true; s.phoneReadOnly = true }, Modifier.padding(start = 12.dp)) { Text("Stop sharing") }
+        }
+
+        Section("Access")
+        Toggle("Share ports on this network", "Other devices on your Wi-Fi can open your containers' ports. Anyone on that network can, so use it at home.", lan, text) { lan = it; s.shareOnNetwork = it }
+        Choice(Icons.Outlined.ContentCopy, "Use it from Termux", "Copies setup commands. They contain your private key, so don't share them") {
+            copy("Termux setup", termuxSetup(s.token)); m.message = "Copied. Paste it in Termux."
+        }
+
+        Section("Keep it running")
+        Toggle("Start when the phone starts", "", boot, text) { boot = it; s.startOnBoot = it }
+        val power = context.getSystemService(PowerManager::class.java)
+        if (power.isIgnoringBatteryOptimizations(context.packageName)) Muted("Battery limits are off for this app.", text)
+        else Choice(Icons.Outlined.BatteryAlert, "Allow it to run in the background", "Android may stop the engine to save battery") {
+            runCatching { context.startActivity(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
+        }
+
+        Section("Logs")
+        Choice(Icons.Outlined.Description, "Engine log", "How the engine started, and any errors") { log = m.engine.log().trim().ifEmpty { "Nothing logged yet" } }
+        if (state is EngineState.Running) Choice(Icons.Outlined.Description, "Docker log", "The last 200 lines") { m.run("Docker log", listOf("tail", "-n", "200", "/data/log/dockerd.log")) }
     }
     log?.let { text ->
         AlertDialog(
@@ -544,7 +441,7 @@ docker version
 """.trimStart()
 
 @Composable
-private fun Section(text: String) = Text(text, Modifier.padding(top = 28.dp, bottom = 6.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+private fun Section(text: String) = Text(text, Modifier.padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 6.dp), style = MaterialTheme.typography.titleLarge)
 
 @Composable
 private fun Pick(label: String, value: String, v: Float, range: ClosedFloatingPointRange<Float>, step: Int, onChange: (Float) -> Unit) = Column(Modifier.padding(top = 8.dp)) {
@@ -553,9 +450,9 @@ private fun Pick(label: String, value: String, v: Float, range: ClosedFloatingPo
 }
 
 @Composable
-internal fun Toggle(label: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+internal fun Toggle(label: String, detail: String, on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable { onChange(!on) }.then(modifier).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
-    Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(label); if (detail.isNotEmpty()) Muted(detail) }
+    Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(label, style = MaterialTheme.typography.titleSmall); if (detail.isNotEmpty()) Muted(detail) }
     Switch(on, onChange)
 }

@@ -88,6 +88,7 @@ func newHandler(c Config, sock string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /_engine/status", s.status)
 	mux.HandleFunc("GET /_engine/ports", s.ports)
+	mux.HandleFunc("GET /_engine/stats", s.stats)
 	mux.HandleFunc("POST /_engine/run", s.run)
 	mux.HandleFunc("GET /_engine/pty", s.pty)
 	mux.HandleFunc("GET /_engine/projects", s.listProjects)

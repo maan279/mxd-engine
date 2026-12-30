@@ -46,7 +46,7 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 | Part | State |
 | --- | --- |
-| Phone folder as `/phone` | Written. `TestShareForReal` passes on the phone. On version code 16 `/phone` shows the "sharing is off" note and can't be written. The owner picked a folder in the app: containers as user 0, 999 and 65532 read it and can't change it. Read only off is not tried in the app yet |
+| Phone folder as `/phone` | Written. `TestShareForReal` passes on the phone. On version code 16 `/phone` shows the "sharing is off" note and can't be written. The owner picked a folder in the app: containers as user 0, 999 and 65532 read it and can't change it. With Read only off, users 0, 999 and 65532 create, change, rename and delete files, and the phone and containers see each other's changes |
 | Tool store, image import and export | Written. The engine's side is tested on the phone (Kali was installed with `tool-install`), and the owner tried the screens: Tools, Terminal, Passwords, installing PostgreSQL, Save and Import all worked |
 | AI agent workbench | Ran on the phone as one project: Agent SDK and CLI, LiteLLM (test model), LangGraph with PostgreSQL, Neo4j and tmux pass. Kali runs, has internet and can't reach the databases by name or address. The first MCP check failed because the check used the old name of a class; fixed, and all 6 checks pass |
 | Container users from 10000 up | Android dropped their traffic. Found through LiteLLM (user 65532). With `users.go` all ten tested user numbers work, and a stress test passes as user 0 and 65532. Repeated on version code 16 |

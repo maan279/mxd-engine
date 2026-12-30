@@ -72,6 +72,9 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk mxd-engine.apk
 
       - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: previews, path: app/build/previews, if-no-files-found: ignore, retention-days: 14 }
+      - uses: actions/upload-artifact@v7
         with: { name: apk, path: mxd-engine.apk, compression-level: 0 }
       - uses: actions/upload-artifact@v7
         with:

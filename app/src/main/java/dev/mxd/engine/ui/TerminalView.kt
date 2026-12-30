@@ -217,7 +217,7 @@ class TerminalView(context: Context, private val session: TerminalSession) : Vie
     }
 
     companion object {
-        const val BG = 0xFF0B2028.toInt()
-        const val FG = 0xFFDCE7E4.toInt()
+        const val BG = 0xFF0C1428.toInt()
+        const val FG = 0xFFE1E7F5.toInt()
     }
 }

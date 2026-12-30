@@ -82,11 +82,11 @@ class LiveScreensTest {
         until("project containers") { m.containers.count { it.project == "shop" && it.running } == 2 }
         m.containerAction(m.containers.first { it.name == "shop-cache-1" }, "stop")
         until("stopped") { m.containers.any { it.name == "shop-cache-1" && !it.running } }
-        rule.onNodeWithText("web", useUnmergedTree = true).performClick()
-        shot("containers")
-
-        rule.runOnUiThread { m.tab = Tab.Projects }; shot("projects")
-        rule.runOnUiThread { m.tab = Tab.Images }; shot("images")
+        rule.runOnUiThread { m.tab = Tab.Home }
+        until("live memory") { m.usage.isNotEmpty() }
+        rule.onNodeWithText("shop", useUnmergedTree = true).performClick()
+        shot("home")
+        rule.runOnUiThread { m.tab = Tab.Tools }; shot("tools")
         rule.runOnUiThread { m.tab = Tab.Engine }; shot("engine")
 
         rule.runOnUiThread { m.openTerminal() }
