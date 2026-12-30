@@ -25,9 +25,31 @@ class Root(private val starter: File, private val dir: File) {
         }
     }
 
-    /** The engine runs for as long as this process and its input stay open. */
+    /** Starts the engine. It follows this process's input: see [askToStop]. */
     fun start(log: File): Process =
-        ProcessBuilder(command("start")).redirectErrorStream(true).redirectOutput(log).start()
+        ProcessBuilder(command("start")).redirectErrorStream(true).redirectOutput(log).start().also(::introduce)
+
+    /**
+     * Takes hold of an engine that kept running while the phone closed the app. The process ends
+     * when the engine does. Null when there is no such engine.
+     */
+    fun attach(): Process? {
+        val p = ProcessBuilder(command("attach")).redirectError(File("/dev/null")).start()
+        if (p.inputStream.bufferedReader().readLine() == "attached") return p.also(::introduce)
+        p.destroy()
+        return null
+    }
+
+    /** Says that the user wants the engine to end. Without this, it takes a closed input for a killed app. */
+    fun askToStop(p: Process) {
+        runCatching { p.outputStream.run { write("stop\n".toByteArray()); flush() } }
+        runCatching { p.outputStream.close() }
+    }
+
+    /** With the process number, the engine can look up why Android ended the app. */
+    private fun introduce(p: Process) {
+        runCatching { p.outputStream.run { write("app ${android.os.Process.myPid()}\n".toByteArray()); flush() } }
+    }
 
     /** Ends an engine that no longer answers. */
     fun forceStop() {

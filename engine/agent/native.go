@@ -29,7 +29,7 @@ const engineNet = "10.213.77.0/24"
 
 func nativeMain(args []string) int {
 	if len(args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: native start|stop|check DIR")
+		fmt.Fprintln(os.Stderr, "usage: native start|attach|stop|check DIR")
 		return 2
 	}
 	dir := args[1]
@@ -40,13 +40,15 @@ func nativeMain(args []string) int {
 	case "stop":
 		stopNative()
 		return 0
+	case "attach":
+		return attachNative(dir, os.Stdin, os.Stdout)
 	case "start":
 		if os.Getenv("MXD_STAGE") == "" {
 			// Everything after this happens in a private mount namespace.
 			c := exec.Command("/proc/self/exe", append([]string{"native"}, args...)...)
 			c.Env = append(os.Environ(), "MXD_STAGE=2")
 			c.Stdout, c.Stderr = os.Stdout, os.Stderr
-			// If the app or su goes away, this pipe closes and the engine shuts down cleanly.
+			// The app's line to the engine, see holder.go.
 			c.Stdin = os.Stdin
 			c.SysProcAttr = &syscall.SysProcAttr{Unshareflags: syscall.CLONE_NEWNS, Setpgid: true}
 			code := exitCode(c.Run())
@@ -267,28 +269,31 @@ func startNative(dir string) (err error) {
 	}()
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	ended := make(chan string, 1)
 	if cfg.StopWithStdin {
-		go func() {
-			b := make([]byte, 64)
-			for {
-				if _, err := os.Stdin.Read(b); err != nil {
-					stop <- syscall.SIGTERM
-					return
-				}
-			}
-		}()
+		h := newHolders()
+		h.add(os.Stdin, func() {})
+		if l, err := listenForApp(dir, h); err != nil {
+			log.Printf("a restarted app can't take hold of the engine: %v", err)
+		} else {
+			defer l.Close()
+		}
+		owner := appOf(dir)
+		go func() { ended <- h.follow(func(pid string) error { return owner.bringBack(h, pid) }) }()
 	}
 	select {
 	case err := <-failed:
 		return err
 	case <-stop:
 		log.Print("stopping")
-		syscall.Kill(system.Process.Pid, syscall.SIGTERM)
-		select {
-		case <-failed:
-		case <-time.After(35 * time.Second):
-			log.Print("the engine took too long to stop")
-		}
+	case why := <-ended:
+		log.Printf("stopping: %s", why)
+	}
+	syscall.Kill(system.Process.Pid, syscall.SIGTERM)
+	select {
+	case <-failed:
+	case <-time.After(35 * time.Second):
+		log.Print("the engine took too long to stop")
 	}
 	return nil
 }

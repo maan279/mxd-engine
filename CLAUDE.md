@@ -64,6 +64,7 @@ App (Kotlin, Compose)
 | `app/.../core/RunInput.kt` | Turns an image name, pasted command or link into an action |
 | `app/.../ui/` | Screens, and a small terminal emulator written for this app |
 | `engine/agent/native.go` | The phone side: checks, mounts, namespaces, start and stop |
+| `engine/agent/holder.go` | Follows the app: stop, killed app, taking hold again |
 | `engine/agent/forward.go` | Published ports, DNS and sharing changes while running |
 | `engine/agent/runc.go` | **The masking layer for containers** |
 | `engine/agent/filter.go` | Drops limits Android keeps for itself from Docker API calls |
@@ -76,7 +77,7 @@ App (Kotlin, Compose)
 
 One Go program does all jobs. It is `libmxd.so` in the APK, because Android only unpacks files with such names, and `mxd-agent` and `runc` in the system image.
 
-Files on the phone, in `/data/user/0/dev.mxd.engine/files/engine`: `system.img`, `data.img` (the user's containers and files; sparse), `native.json` (token, DNS, sharing), `engine.log`.
+Files on the phone, in `/data/user/0/dev.mxd.engine/files/engine`: `system.img`, `data.img` (the user's containers and files; sparse), `native.json` (token, DNS, sharing), `engine.log`, `control.sock` while it runs.
 
 ### What the masking layer does
 
@@ -104,7 +105,7 @@ While the engine runs: a control group `/sys/fs/cgroup/mxd`, two loop devices, o
 - **`pivot_root`, then the phone's files are detached.** Even a privileged container finds no path to Android's files. `/dev` holds only harmless devices, so the phone's partitions are not offered.
 - **ext4 for both images.** Android kernels lack squashfs. Docker's storage also can't sit directly on the phone's f2fs data partition, because overlay refuses folders that ignore case.
 - **System image separate from the data disk.** App updates replace the system. Containers, `/root` and `/data` survive. Packages the user added are reinstalled in the background.
-- **The engine stops when its input closes.** If Android kills the app, the pipe closes and containers stop cleanly instead of running unseen.
+- **The engine outlives a killed app, but never runs unseen.** The owner decided this on 2026-12-30, because Infinix kills the app when it is swiped away. The app writes `stop` on its line to the engine when the user stops it. If the line just breaks, the engine keeps the containers running and starts the app's service again, which takes hold through `native attach`. It stops cleanly after a force-stop, a removal, Android's own Stop button, 30 seconds without the app, or the sixth loss in 5 minutes. A folder that doesn't belong to an app, as in the virtual phone, stops at once. See `engine/agent/holder.go`.
 - **The API needs a 256-bit token.** Any app can reach `127.0.0.1`, and Docker access here is root access. The Docker API is never shared on the network, only published ports are.
 - **DNS comes from Android** and follows network changes. The app writes it to `native.json`, and the forwarder passes it to `slirp4netns`.
 - **License GPL-3.0.** Don't copy code from Podroid: it is listed as GPL-2.0.
@@ -183,7 +184,7 @@ bash scripts/debug.sh
 8. The engine survives 30 minutes with the screen off, and a change from Wi-Fi to mobile data.
 9. Stop, start again: containers and files are still there. After the stop, no engine process, loop device, `mxd` control group or `mxd-` entry is left.
 10. Mobile data, Wi-Fi, hotspot and any VPN of the owner work the same with the engine on and off.
-11. Swipe the app away and force-stop it: containers stop cleanly.
+11. Swipe the app away: containers keep running and the notification comes back. Force-stop it: containers stop cleanly.
 
 ### Phase 2: fill the gaps other apps leave
 

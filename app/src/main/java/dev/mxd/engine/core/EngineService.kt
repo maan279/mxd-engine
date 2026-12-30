@@ -68,12 +68,15 @@ class EngineService : Service() {
             step("Asking for root access")
             root.ask()
             step("Preparing")
-            files.install(::step)
-            files.prepareDisk(engine.settings.diskGb)
-            files.writeConfig(engine.settings)
-            step("Starting the engine")
-            // Also ends an engine that was left over from before.
-            val p = root.start(engine.logFile)
+            // The phone may have closed the app while the engine kept running.
+            val p = (if (files.isCurrent()) root.attach() else null) ?: run {
+                files.install(::step)
+                files.prepareDisk(engine.settings.diskGb)
+                files.writeConfig(engine.settings)
+                step("Starting the engine")
+                // Also ends an engine that was left over from before.
+                root.start(engine.logFile)
+            }
             process = p
             waitForDocker(p)
             watch(p, files)
@@ -81,7 +84,7 @@ class EngineService : Service() {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "engine failed", e)
-            process?.let { runCatching { it.outputStream.close() } }
+            process?.let(root::askToStop)
             finish(EngineState.Failed(e.message ?: "The engine stopped unexpectedly"))
         }
     }
@@ -129,8 +132,7 @@ class EngineService : Service() {
         main?.cancelAndJoin()
         withContext(NonCancellable) {
             process?.let { p ->
-                // Closing its input tells the engine to shut down.
-                runCatching { p.outputStream.close() }
+                root.askToStop(p)
                 if (!p.waitFor(45, TimeUnit.SECONDS)) root.forceStop()
             }
             finish(EngineState.Stopped)
@@ -147,6 +149,7 @@ class EngineService : Service() {
     }
 
     override fun onDestroy() {
+        // Not a stop by the user, so the engine starts this service again.
         process?.let { runCatching { it.outputStream.close() } }
         if (wakeLock.isHeld) wakeLock.release()
         scope.cancel()

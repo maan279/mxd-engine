@@ -36,7 +36,7 @@ type Config struct {
 	// Native mode only.
 	Forward       string `json:"forward,omitempty"`       // where the phone side offers the API
 	Share         bool   `json:"share,omitempty"`         // open published ports to the network
-	StopWithStdin bool   `json:"stopWithStdin,omitempty"` // stop when the app goes away
+	StopWithStdin bool   `json:"stopWithStdin,omitempty"` // follow the app: see holder.go
 }
 
 func loadConfig(path string) (Config, error) {

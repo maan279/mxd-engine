@@ -9,12 +9,16 @@ import java.io.RandomAccessFile
 
 /** Puts the files the engine starts from in place. */
 class EngineFiles(private val context: Context, private val dir: File) {
+    private val marker = File(dir, "version")
+    private val bundled by lazy { context.assets.open("engine/version").bufferedReader().use { it.readText() }.trim() }
+
+    /** False after an app update that brought a new engine. */
+    fun isCurrent() = marker.exists() && marker.readText() == bundled
+
     /** Copies the system image out of the app, once per version. */
     fun install(onStep: (String) -> Unit) {
         dir.mkdirs()
-        val bundled = context.assets.open("engine/version").bufferedReader().readText().trim()
-        val marker = File(dir, "version")
-        if (marker.exists() && marker.readText() == bundled) return
+        if (isCurrent()) return
         onStep(if (marker.exists()) "Updating the engine" else "Unpacking the engine")
         marker.delete()
         val image = File(dir, "system.img")

@@ -34,7 +34,7 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 ## Notes
 
-- Swiping the app out of recents kills it here, although its foreground service is running. That is Infinix's own cleaner: `dumpsys activity exit-info` says `Swipe-up clean`, `manual_swipUpClean`. Android doesn't restart the service afterwards. Locking the app in recents doesn't help: it was still killed by a direct swipe ("Clear all" with the lock on was not tried). So the fix has to be in the app; waiting for the owner's choice, because it changes the decision that the engine stops when its input closes.
+- Swiping the app out of recents kills it here, although its foreground service is running. That is Infinix's own cleaner: `dumpsys activity exit-info` says `Swipe-up clean`, `manual_swipUpClean`. Android doesn't restart the service afterwards. Locking the app in recents doesn't help: it was still killed by a direct swipe ("Clear all" with the lock on was not tried). The owner chose to keep containers running after a swipe. Written in `engine/agent/holder.go`, `Root.kt` and `EngineService.kt`; unit tests pass, not yet tested on the phone.
 - A container that publishes UDP 5353 can't get it on the phone: Android's own name service uses it. The engine logs it and carries on.
 - The engine was started with `am start-foreground-service` through root in these tests, and once by the owner in the app.
 
