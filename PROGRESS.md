@@ -27,7 +27,7 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 | 5 | Project from a template | done by the owner in the app: created, started, stopped and deleted. Its volume was kept, as the app says when deleting. Found: switching templates kept the first one's name. Fixed, not yet tested on the phone |
 | 6 | Terminal with the owner's keyboard | done, the owner says typing, keys, paste, `nano` and `htop` work |
 | 7 | `drive.py` | done: 29 passed, 0 failed, 2 skipped (cpu and pids limits, which Android keeps) |
-| 8 | 30 minutes screen off, Wi-Fi to mobile data | not tested |
+| 8 | 30 minutes screen off, Wi-Fi to mobile data | not done yet. In a first try the screen was off for under 4 minutes in total, 97 s at most at a time. No gaps or lost internet in 18.8 minutes of checks every 20 s, as root and as user 65534. Two test containers, `mxdcheck-awake` and `mxdcheck-nobody`, keep logging for the next try |
 | 9 | Stop and start keeps data, nothing left behind | done. Clean stop takes 2 s and leaves no process, loop device, mount, control group or `binfmt_misc` entry. Containers, images and `/root` survived a stop, an engine update and a force-stop. `htop` was reinstalled after the update |
 | 10 | Phone's own network unchanged | partly. iptables, ip6tables, routing rules, interfaces and `ip_forward` are identical with the engine on and off. Mobile data, hotspot and VPN not tried |
 | 11 | Swipe away and force-stop | done. After a swipe the containers keep running and the app's service comes back in about 1 s. A force-stop ends everything cleanly |
@@ -38,6 +38,8 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 - Open question: the first start after installing build 5 had not reached the engine after 47 s, when the test killed the app. The next one took seconds. Magisk was busy showing a message for each of the test's many `su` calls then, which may be the cause. Watch the first start after the next update.
 - A container that publishes UDP 5353 can't get it on the phone: Android's own name service uses it. The engine logs it and carries on.
 - The engine was started with `am start-foreground-service` through root in these tests, and once by the owner in the app.
+
+- The virtual phone checks on GitHub have never passed there yet. The first run stopped before the engine started: the disk image belonged to root. Fixed, run again.
 
 ## Next
 
