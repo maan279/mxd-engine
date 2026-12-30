@@ -96,6 +96,9 @@ func TestProjects(t *testing.T) {
 }
 
 func TestRunReportsExit(t *testing.T) {
+	old := homeDir
+	homeDir = t.TempDir()
+	t.Cleanup(func() { homeDir = old })
 	_, b := do(t, testServer(t), "POST", "/_engine/run", `{"argv":["sh","-c","echo hi; exit 3"]}`, "t")
 	if b != "hi\n\x00exit 3\n" {
 		t.Fatalf("%q", b)

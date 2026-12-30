@@ -24,6 +24,9 @@ import (
 	"github.com/creack/pty"
 )
 
+// homeDir is where commands and terminals start. Tests point it at a folder they may enter.
+var homeDir = "/root"
+
 type server struct {
 	cfg    Config
 	docker *http.Client
@@ -222,7 +225,7 @@ func (s *server) run(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("argv is required"))
 		return
 	}
-	dir := "/root"
+	dir := homeDir
 	if req.Project != "" {
 		d, err := s.projectDir(req.Project)
 		if err != nil {
@@ -256,7 +259,7 @@ func (s *server) pty(w http.ResponseWriter, r *http.Request) {
 		argv = []string{"bash", "-l"}
 	}
 	c := exec.Command(argv[0], argv[1:]...)
-	c.Dir = "/root"
+	c.Dir = homeDir
 	if p := r.URL.Query().Get("project"); p != "" {
 		d, err := s.projectDir(p)
 		if err != nil {
