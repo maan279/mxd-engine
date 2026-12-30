@@ -31,6 +31,10 @@ jobs:
         run: cd engine/agent && go vet . && go test .
 
       # The engine only changes with its own files, so most builds reuse it.
+      # Git's own list, because hashFiles stops at links that only work inside the engine.
+      - name: Name this version of the engine
+        id: source
+        run: echo "hash=$(git ls-files -s engine ':!engine/tests' | sha256sum | cut -c1-40)" >> "$GITHUB_OUTPUT"
       - name: Reuse the engine
         id: engine
         uses: actions/cache@v6
@@ -38,7 +42,7 @@ jobs:
           path: |
             app/src/main/assets/engine
             app/src/main/jniLibs
-          key: engine-${{ hashFiles('engine/**', '!engine/tests/**') }}
+          key: engine-${{ steps.source.outputs.hash }}
       - name: Build the engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
