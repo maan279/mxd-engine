@@ -6,7 +6,7 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 - GitHub repository made, signing keys made and stored as repository secrets. The keys are in `~/mxd-engine-keys` on the phone; the owner must back them up.
 - GitHub build passes since `21dd7c1`. Two fixes were needed: a test that started in `/root`, and `hashFiles`, which stops at the `bin/runc` link.
-- What runs on the phone now is the owner's supplied test APK, signed again with the release key (version code 1). The same app code as the first commit. Replace it with a GitHub build through `scripts/install.sh`.
+- The phone runs GitHub build 3 (version code 3, engine `23af8223f845`), signed with the release key. It was installed over the resigned test APK without losing anything.
 - GitHub's file storage gives this phone only about 15 to 20 KB/s per connection, and connections drop. `scripts/fetch-artifact.py` uses eight at once and tries pieces again.
 
 ## This phone's kernel (read through root)
@@ -20,18 +20,23 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 | # | Item | State |
 | --- | --- | --- |
-| 1 | Build passes, APK installs | build passes, resigned test APK installed. GitHub APK not installed yet |
+| 1 | Build passes, APK installs | done, GitHub build 3 installed as an update |
 | 2 | Kernel gaps written down | done, above |
-| 3 | Engine reaches "Running" | Docker 29.10.2 and Compose 5.8.1 run, no SELinux denials. dockerd was ready about 3 s after its first start. Full start times not measured yet |
+| 3 | Engine reaches "Running" | done. Docker 29.10.2, Compose 5.8.1, no SELinux denials seen after the first start. First start after an engine update 7.8 s, normal start 5.4 s. The very first start on an empty disk was not timed |
 | 4 | nginx on a port, and on port 80 | both answer 200 on 127.0.0.1 with `curl`, and are closed on the Wi-Fi address with sharing off. The owner opened port 8080 in the phone's browser and saw the nginx page |
 | 5 | Project from a template | not tested |
 | 6 | Terminal with the owner's keyboard | not tested |
 | 7 | `drive.py` | done: 29 passed, 0 failed, 2 skipped (cpu and pids limits, which Android keeps) |
 | 8 | 30 minutes screen off, Wi-Fi to mobile data | not tested |
-| 9 | Stop and start keeps data, nothing left behind | not tested |
-| 10 | Phone's own network unchanged | not tested |
-| 11 | Swipe away and force-stop | not tested |
+| 9 | Stop and start keeps data, nothing left behind | done. Clean stop takes 2 s and leaves no process, loop device, mount, control group or `binfmt_misc` entry. Containers, images and `/root` survived a stop, an engine update and a force-stop. `htop` was reinstalled after the update |
+| 10 | Phone's own network unchanged | partly. iptables, ip6tables, routing rules, interfaces and `ip_forward` are identical with the engine on and off. Mobile data, hotspot and VPN not tried |
+| 11 | Swipe away and force-stop | force-stop done: containers stopped and everything was gone in 1.7 s. Swiping away not tested |
+
+## Notes
+
+- A container that publishes UDP 5353 can't get it on the phone: Android's own name service uses it. The engine logs it and carries on.
+- The engine was started with `am start-foreground-service` through root in these tests, and once by the owner in the app.
 
 ## Next
 
-Install the GitHub build, then items 5, 6 and 8 to 11.
+Needs the owner's hands: a template project (5), the terminal keyboard (6), 30 minutes with the screen off and a change to mobile data (8), hotspot and VPN (10), swiping the app away (11). Then phase 2.
