@@ -26,8 +26,11 @@ class Root(private val starter: File, private val dir: File) {
     }
 
     /** Starts the engine. It follows this process's input: see [askToStop]. */
-    fun start(log: File): Process =
-        ProcessBuilder(command("start")).redirectErrorStream(true).redirectOutput(log).start().also(::introduce)
+    fun start(log: File): Process {
+        // A new file: after an app update the old engine is still writing its last lines to the old one.
+        log.delete()
+        return ProcessBuilder(command("start")).redirectErrorStream(true).redirectOutput(log).start().also(::introduce)
+    }
 
     /**
      * Takes hold of an engine that kept running while the phone closed the app. The process ends

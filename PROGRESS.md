@@ -6,7 +6,7 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 - GitHub repository made, signing keys made and stored as repository secrets. The keys are in `~/mxd-engine-keys` on the phone; the owner must back them up.
 - GitHub build passes since `21dd7c1`. Two fixes were needed: a test that started in `/root`, and `hashFiles`, which stops at the `bin/runc` link.
-- The phone runs GitHub build 5 (version code 5, commit `c3774cf`), signed with the release key.
+- The phone runs GitHub's version code 9, commit `1bf6629`, signed with the release key.
 - GitHub's file storage gives this phone only about 15 to 20 KB/s per connection, and connections drop. `scripts/fetch-artifact.py` uses eight at once and tries pieces again.
 
 ## This phone's kernel (read through root)
@@ -35,7 +35,8 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 ## Notes
 
 - Swiping the app out of recents kills it here, although its foreground service is running. That is Infinix's own cleaner: `dumpsys activity exit-info` says `Swipe-up clean`, `manual_swipUpClean`. Android doesn't restart the service afterwards. Locking the app in recents doesn't help: it was still killed by a direct swipe ("Clear all" with the lock on was not tried). The owner chose to keep containers running after a swipe. Written in `engine/agent/holder.go`, `Root.kt` and `EngineService.kt`; tested on the phone with the app and all its processes killed as root: nginx kept answering without a restart, and the app and its notification were back in about 2 s. Stop through the reconnected app (1.5 s) and force-stop (2.6 s) still end everything and leave nothing. A real swipe by the owner: Infinix killed the app (`manual_swipUpClean`), it was back about 1 s later, and nginx kept running. Android's own Stop button is not tested yet.
-- Open question: the first start after installing build 5 had not reached the engine after 47 s, when the test killed the app. The next one took seconds. Magisk was busy showing a message for each of the test's many `su` calls then, which may be the cause. Watch the first start after the next update.
+- Installing version code 9 over the running engine: the app came back by itself, the new engine replaced the old one and answered within 10 s, and nothing was lost. Containers without a restart policy have to be started again. The slow first start seen once after build 5 did not come back; that time the test was flooding Magisk with `su` calls.
+- After that update the old engine wrote its last lines into the new log. Fixed in `Root.kt`, not on the phone yet.
 - A container that publishes UDP 5353 can't get it on the phone: Android's own name service uses it. The engine logs it and carries on.
 - The engine was started with `am start-foreground-service` through root in these tests, and once by the owner in the app.
 
