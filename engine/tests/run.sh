@@ -34,6 +34,13 @@ t "restart policy restarts a crashed container" sh -c "docker run -d --name cras
 t "host network" has tap0 docker run --rm --network host busybox:stable ip addr
 t "PC (amd64) image through emulation" has x86_64 docker run --rm --platform linux/amd64 alpine:3 uname -m
 
+# Android drops the traffic of users from 10000 up. 65534 is an exception, so it proves nothing.
+for u in 1000 65532; do
+  t "user $u: incoming and outgoing connections" sh -c "docker rm -f usr >/dev/null 2>&1; docker run -d --name usr -u $u busybox:stable sh -c 'echo served > /tmp/i; httpd -f -p 8000 -h /tmp' && sleep 1 &&
+    ip=\$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' usr) && wget -T 5 -qO- http://\$ip:8000/i | grep -q served &&
+    docker exec usr sh -c 'nc -w 5 \$(ip route | sed -n \"s/default via \\([0-9.]*\\).*/\\1/p\") 2375 </dev/null'; r=\$?; docker rm -f usr; exit \$r"
+done
+
 # Things that need the masking layer when the kernel lacks PID or IPC namespaces.
 t "container can't signal every process" sh -c "docker run --rm --user 0 busybox:stable sh -c 'kill -0 -1' 2>&1 | grep -qi 'not permitted'"
 t "container can't see other processes" sh -c "[ \$(docker run --rm busybox:stable sh -c 'ls -d /proc/[0-9]* | wc -l') -lt 8 ]"

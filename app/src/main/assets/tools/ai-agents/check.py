@@ -70,7 +70,7 @@ def _():
 async def _():
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
-    server = "from mcp.server.fastmcp import FastMCP\nm = FastMCP('t')\n@m.tool()\ndef add(a: int, b: int) -> int: return a + b\nm.run()"
+    server = "from mcp.server.mcpserver import MCPServer\nm = MCPServer('t')\n@m.tool()\ndef add(a: int, b: int) -> int: return a + b\nm.run()"
     async with stdio_client(StdioServerParameters(command=sys.executable, args=["-c", server])) as (r, w):
         async with ClientSession(r, w) as s:
             await s.initialize()

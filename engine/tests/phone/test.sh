@@ -6,7 +6,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd); kernel=$(realpath "$1"); main=$(realpath "${2:-$here/../../../app/src/main}")
 work=${WORK:-$(mktemp -d)}; mkdir -p "$work"; cd "$work"
 # The test's phone listens on all addresses, because its own loopback can't be reached from here.
-jq -n --argjson x "${NATIVE_EXTRA:-{\}}" '{token:"testtoken",dns:["10.0.2.3"],forward:"0.0.0.0:23750",share:true,stopWithStdin:true}+$x' > native.json
+jq -n --argjson x "${NATIVE_EXTRA:-{\}}" '{token:"testtoken",dns:["10.0.2.3"],forward:"0.0.0.0:23750",share:true,stopWithStdin:true,fixUsers:true}+$x' > native.json
 docker build -q --platform linux/arm64 -t mxd-phone "$here" >/dev/null
 c=$(docker create --platform linux/arm64 mxd-phone)
 docker export "$c" | docker run --rm -i --platform linux/arm64 -v "$work:/o" -v "$main:/e:ro" --entrypoint sh mxd-system -euc '

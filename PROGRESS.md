@@ -42,6 +42,17 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 - The virtual phone checks pass on GitHub since run 52739553399, commit `506725b`, including the left-over check.
 
+## Phase 2 so far (2026-12-30)
+
+| Part | State |
+| --- | --- |
+| Phone folder as `/phone` | Written. `TestShareForReal` passes on the phone. The picker in the app is not tried yet |
+| Tool store, image import and export | Written. The engine's side is tested on the phone, the screens are not |
+| AI agent workbench | Ran on the phone as one project: Agent SDK and CLI, LiteLLM (test model), LangGraph with PostgreSQL, Neo4j and tmux pass. Kali runs, has internet and can't reach the databases by name or address. The first MCP check failed because the check used the old name of a class; fixed, see below for the repeat |
+| Container users from 10000 up | Android dropped their traffic. Found through LiteLLM (user 65532). With `users.go` all ten tested user numbers work, and a stress test passes as user 0 and 65532 |
+
+Other finds: `pip` gives up with a false version conflict when one download fails, so the workbench uses `uv` with retries.
+
 ## Next
 
 Phase 1 is done. Phase 2, in the order of `CLAUDE.md`: sharing a phone folder with containers comes first.

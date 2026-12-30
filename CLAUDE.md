@@ -71,6 +71,7 @@ App (Kotlin, Compose)
 | `engine/agent/forward.go` | Published ports and sharing changes while running |
 | `engine/agent/dns.go` | Follows the phone's network and passes on its name server |
 | `engine/agent/share.go` | Shows the one phone folder the owner picked to containers, as `/phone` |
+| `engine/agent/users.go` | Makes and accepts connections for container users that Android's traffic filter blocks |
 | `engine/agent/runc.go` | **The masking layer for containers** |
 | `engine/agent/filter.go` | Drops limits Android keeps for itself from Docker API calls |
 | `engine/agent/server.go` | `/_engine/...` is ours, everything else goes to the Docker API |
@@ -94,6 +95,7 @@ Every part checks the kernel first. On a kernel that has the feature, nothing is
 | IPC namespaces, System V memory, message queues | The namespace and the `mqueue` mount are left out. `libsysvshm.so` provides `shmget` and friends on top of `/dev/shm` |
 | User namespaces | Left out. Docker doesn't use them by default |
 | `pids`, `cpu` and other control groups Android keeps | The limit is dropped before Docker sees it, because Docker would refuse the container |
+| Traffic of users from 10000 up, which Android's filter drops (65534 is an exception, so don't test with it) | `users.go` makes their sockets and accepts their connections as root, through seccomp notifications. Costs about 0.3 ms per connection. The filter goes by who made the socket, can't be overridden in a lower control group, and must not be removed |
 | `addrtype` firewall match | Docker's rule is skipped. `docker-proxy` serves published ports anyway |
 
 Restarting, loading kernel modules and `kexec` are refused for every container, privileged ones too.
@@ -174,7 +176,7 @@ bash scripts/debug.sh
 | `cannot join a control group` | Another program manages `/sys/fs/cgroup`. Look at its mount options and `cgroup.subtree_control` |
 | `Permission denied` although root | SELinux. Look for `avc: denied` and which domain `su` runs in. Don't turn SELinux off |
 | No internet in the engine | `slirp4netns` lines in `engine.log`. Then try `nslookup` and `curl` from the app's terminal |
-| Some containers lose internet when the phone sleeps | Android filters traffic per user number in its own BPF programs, and may apply that to programs with a user number of 10000 or more, such as `nobody`. Compare with the same container as root |
+| Connections of one container hang, others work | It runs as a user from 10000 up and the helper isn't running: see `/data/log/users.log` in the engine and `engine/agent/users.go`. Compare with the same container as root |
 | A container can't start: `runc` or `OCI runtime` error | The masking layer. The bundle's `config.json` is in `/run/docker/containerd/daemon/io.containerd.runtime.v2.task/moby/ID/` |
 | A container complains about process 1 | One of the known limits |
 | Exit code 137 | Killed for memory. See `dmesg` |

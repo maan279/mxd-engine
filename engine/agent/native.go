@@ -229,6 +229,7 @@ func startNative(dir string) (err error) {
 		return errors.New("cannot prepare storage")
 	}
 	engineRoot := root + "/run/root"
+	cfg.FixUsers = cfg.FixUsers || androidFiltersUsers()
 	cfgBytes, _ := json.Marshal(cfg)
 	os.MkdirAll(engineRoot+"/data/.native", 0o700)
 	if err := os.WriteFile(engineRoot+"/data/.native/config.json", cfgBytes, 0o600); err != nil {

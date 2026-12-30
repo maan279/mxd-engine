@@ -47,6 +47,11 @@ reg qemu-arm '\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x2
 echo "mxd: system up"
 rm -f /run/docker.pid
 keep() { while [ ! -e /run/mxd/stopping ]; do "$LIB/service" "$@"; done; }
+# Before Docker, which starts containers right away.
+if [ "$(cfg .fixUsers)" = true ]; then
+  keep users $LIB/mxd-agent users &
+  n=0; while [ ! -S /run/mxd/users.sock ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+fi
 keep dockerd $LIB/mxd-agent dockerd -H unix:///run/mxd/engine.sock --data-root /data/docker --exec-root /run/docker --pidfile /run/docker.pid \
   --shutdown-timeout 20 --ip6tables=false &
 keep socket $LIB/mxd-agent socket /run/docker.sock &

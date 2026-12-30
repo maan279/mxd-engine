@@ -37,6 +37,7 @@ type Config struct {
 	Forward       string      `json:"forward,omitempty"`       // where the phone side offers the API
 	Share         bool        `json:"share,omitempty"`         // open published ports to the network
 	Phone         PhoneFolder `json:"phone"`                   // the phone folder containers may use: see share.go
+	FixUsers      bool        `json:"fixUsers,omitempty"`      // work around Android's traffic filter: see users.go
 	StopWithStdin bool        `json:"stopWithStdin,omitempty"` // follow the app: see holder.go
 }
 
@@ -109,6 +110,8 @@ func main() {
 			dockerdMain(os.Args[2:])
 		case "native":
 			os.Exit(nativeMain(os.Args[2:]))
+		case "users":
+			log.Fatal(usersMain())
 		case "socket":
 			log.Fatal(serveFiltered(os.Args[2], "/run/mxd/engine.sock"))
 		}

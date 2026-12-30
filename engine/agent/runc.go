@@ -15,16 +15,18 @@ const realRunc = "/usr/local/bin/runc"
 // kernelGaps is what the phone's kernel was built without.
 type kernelGaps struct {
 	pid, ipc, user, pids bool
+	users                bool // Android drops the traffic of users from 10000 up: see users.go
 }
 
 func findGaps() kernelGaps {
 	missing := func(p string) bool { _, err := os.Stat(p); return err != nil }
 	c, _ := os.ReadFile("/sys/fs/cgroup/cgroup.controllers")
 	return kernelGaps{
-		pid:  missing("/proc/self/ns/pid"),
-		ipc:  missing("/proc/self/ns/ipc"),
-		user: missing("/proc/self/ns/user"),
-		pids: !slices.Contains(strings.Fields(string(c)), "pids"),
+		pid:   missing("/proc/self/ns/pid"),
+		ipc:   missing("/proc/self/ns/ipc"),
+		user:  missing("/proc/self/ns/user"),
+		pids:  !slices.Contains(strings.Fields(string(c)), "pids"),
+		users: !missing(usersSock),
 	}
 }
 
@@ -157,6 +159,14 @@ func maskSpec(spec map[string]any, g kernelGaps, arm64 bool) {
 		}
 		// ...and refuse the calls that would hit the whole phone.
 		linux["seccomp"] = guardSeccomp(obj(linux["seccomp"]))
+	}
+	if g.users {
+		s := obj(linux["seccomp"])
+		if s == nil {
+			s = map[string]any{"defaultAction": "SCMP_ACT_ALLOW"}
+			linux["seccomp"] = s
+		}
+		askAboutSockets(s)
 	}
 }
 
