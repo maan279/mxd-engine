@@ -30,13 +30,14 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 | 8 | 30 minutes screen off, Wi-Fi to mobile data | not tested |
 | 9 | Stop and start keeps data, nothing left behind | done. Clean stop takes 2 s and leaves no process, loop device, mount, control group or `binfmt_misc` entry. Containers, images and `/root` survived a stop, an engine update and a force-stop. `htop` was reinstalled after the update |
 | 10 | Phone's own network unchanged | partly. iptables, ip6tables, routing rules, interfaces and `ip_forward` are identical with the engine on and off. Mobile data, hotspot and VPN not tried |
-| 11 | Swipe away and force-stop | force-stop done: containers stopped and everything was gone in 1.7 s. Swiping away not tested |
+| 11 | Swipe away and force-stop | done, both stop the containers cleanly and leave nothing behind (force-stop took 1.7 s). Swiping ends the engine on this phone, see the notes |
 
 ## Notes
 
+- Swiping the app out of recents kills it here, although its foreground service is running. That is Infinix's own cleaner: `dumpsys activity exit-info` says `Swipe-up clean`, `manual_swipUpClean`. Android doesn't restart the service afterwards. To try: locking the app in recents. The app should also warn about this.
 - A container that publishes UDP 5353 can't get it on the phone: Android's own name service uses it. The engine logs it and carries on.
 - The engine was started with `am start-foreground-service` through root in these tests, and once by the owner in the app.
 
 ## Next
 
-Needs the owner's hands: a template project (5), the terminal keyboard (6), 30 minutes with the screen off and a change to mobile data (8), hotspot and VPN (10), swiping the app away (11). Then phase 2.
+Needs the owner's hands: a template project (5), the terminal keyboard (6), 30 minutes with the screen off and a change to mobile data (8), and hotspot and VPN (10). Then phase 2.
