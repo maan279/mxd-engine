@@ -113,7 +113,7 @@ internal fun BrowseScreen(m: Model) {
         if (source == Source.GitHub || all && searching) {
             item { Heading("GitHub", outcome(repos, "projects", if (searching) null else "Well-known projects that you can host yourself.")); Checking(repos) }
             val list = repos?.items.orEmpty()
-            items(if (all) list.take(FEW) else list, key = { "repo " + it.repo }) { r -> ResultRow(r.repo, r.about, r.id in m.projects) { repo = r } }
+            items(if (all) list.take(FEW) else list, key = { "repo " + it.repo }) { r -> ResultRow(r.name, r.about.ifEmpty { r.repo }, r.id in m.projects) { repo = r } }
             if (repos != null && !repos.searching) item {
                 if (repos.error != null) FilledTonalButton(onClick = { m.searchRepos(text) }, Modifier.padding(horizontal = 24.dp)) { Text("Try again") }
                 else if (all && list.size > FEW) TextButton(onClick = { source = Source.GitHub }, Modifier.padding(start = 12.dp)) { Text("Show all ${list.size} projects") }

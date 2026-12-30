@@ -126,6 +126,8 @@ def check_stack(text, values):
 
 def check(t):
     values = {e.get("name"): str(e.get("default") or e.get("set") or "") for e in t.get("env") or []}
+    if t.get("type") == 2 or "swarm" in t["title"].lower() or "edge" in (t.get("categories") or []):
+        raise Skip("for several servers")
     repo = t.get("repository")
     if repo:
         m = re.fullmatch(r"https://github\.com/([\w.-]+)/([\w.-]+?)(\.git)?/?", repo.get("url", ""))
@@ -173,8 +175,13 @@ def main():
             else:
                 kept.append(r)
     # The same app comes from several lists. One image is easier to set up than a compose file.
-    best = {}
-    for a in sorted(kept, key=lambda a: ("image" not in a, -a["pulls"])):
+    best, images = {}, set()
+    for a in sorted(kept, key=lambda a: ("image" not in a, -a["pulls"], len(a["title"]))):
+        a["title"] = re.sub(r"\s*\((container|stack|docker|compose)\)|\s+(container|stack)$", "", a["title"], flags=re.I).strip()
+        image = ":".join(split(a["image"])[:2]) if "image" in a else None
+        if image in images and image is not None:
+            continue
+        images.add(image)
         best.setdefault(re.sub(r"[^a-z0-9]", "", a["title"].lower()), a)
     apps = sorted(best.values(), key=lambda a: -a["pulls"])
     print(f"{len(templates)} entries, {len(kept)} can run, {len(apps)} after removing doubles")

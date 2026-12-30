@@ -3,6 +3,7 @@ package dev.mxd.engine
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.inspector.WindowInspector
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import dev.mxd.engine.core.*
@@ -70,6 +71,11 @@ class PreviewTest {
         }
     }
 
+    private fun closeSheet() {
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))[0].performSemanticsAction(SemanticsActions.Dismiss)
+        rule.waitForIdle()
+    }
+
     /** Without an engine the screens report a lost connection, which would cover them. */
     private fun quiet() {
         rule.waitForIdle(); Thread.sleep(400); rule.waitForIdle()
@@ -92,9 +98,8 @@ class PreviewTest {
         rule.runOnUiThread { m.tab = Tab.Tools }; shot("$kind-tools")
         rule.runOnUiThread { m.browsing = true }; shot("$kind-browse")
         rule.onNodeWithText("What do you need?").performTextInput("monitor"); rule.mainClock.advanceTimeBy(1_500)
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("mealie-recipes/mealie")); shot("$kind-search")
-        rule.onNodeWithText("mealie-recipes/mealie").performClick(); shot("$kind-repo")
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("mealie")); shot("$kind-search")
+        rule.onNodeWithText("mealie").performClick(); shot("$kind-repo"); closeSheet()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Vaultwarden")); shot("$kind-store")
         rule.onNodeWithText("Vaultwarden").performClick(); shot("$kind-app")
@@ -105,8 +110,7 @@ class PreviewTest {
         rule.runOnUiThread { m.terminals += t; m.tab = Tab.Terminal }; rule.waitForIdle(); Thread.sleep(300)
         synchronized(t.emulator) { t.emulator.write("\u001bc".toByteArray()); t.emulator.write(javaClass.getResource("/shell.txt")!!.readBytes()) }
         rule.runOnUiThread { t.onChange() }; shot("$kind-terminal")
-        rule.onNodeWithContentDescription("Terminal settings").performClick(); shot("$kind-terminal-settings")
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.onNodeWithContentDescription("Terminal settings").performClick(); shot("$kind-terminal-settings"); closeSheet()
         rule.runOnUiThread { m.tab = Tab.Engine }; shot("$kind-engine")
         rule.onNodeWithText("Images").performScrollTo().performClick(); shot("$kind-images")
         rule.onNodeWithContentDescription("Close").performClick()

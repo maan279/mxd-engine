@@ -12,7 +12,7 @@ data class ComposeNeeds(val images: List<String>, val builds: Boolean, val needs
             Regex("""(?m)^\s*privileged:\s*["']?true""") to "It wants full rights over the phone",
             Regex("""(?m)^\s*network_mode:\s*["']?host""") to "It wants the phone's own network",
             Regex("""(?m)^\s*(pid|ipc):\s*["']?host""") to "It wants to see the phone's own programs",
-            Regex("""(?mi)^\s*(driver|runtime):\s*["']?nvidia""") to "It needs an Nvidia graphics card",
+            Regex("""(?mi)^\s*(?:-\s*)?(driver|runtime):\s*["']?nvidia""") to "It needs an Nvidia graphics card",
             Regex("""(?m)^\s*devices:\s*(\[\s*["']?/|$)(?!\s*-\s*(driver|capabilities))""") to "It wants the phone's hardware",
             Regex("""(?m)^\s*-\s*["']?/(dev|sys|proc|lib|run|boot)(/|:)""") to "It wants the phone's system folders",
         )
