@@ -50,9 +50,12 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 | Tool store, image import and export | Written. The engine's side is tested on the phone (Kali was installed with `tool-install`), and the owner tried the screens: Tools, Terminal, Passwords, installing PostgreSQL, Save and Import all worked |
 | AI agent workbench | Ran on the phone as one project: Agent SDK and CLI, LiteLLM (test model), LangGraph with PostgreSQL, Neo4j and tmux pass. Kali runs, has internet and can't reach the databases by name or address. The first MCP check failed because the check used the old name of a class; fixed, and all 6 checks pass |
 | Container users from 10000 up | Android dropped their traffic. Found through LiteLLM (user 65532). With `users.go` all ten tested user numbers work, and a stress test passes as user 0 and 65532. Repeated on version code 16 |
+| Images that must be process 1 | s6-overlay works: `linuxserver/nginx` starts, serves its page, stops in 4 s with exit code 0 and starts again on the phone. systemd is left out on purpose |
+| Signals between containers | A container's root could end programs of other containers, and `linuxserver/nginx` ended the owner's nginx that way. Now a signal only passes inside the same container: checked on the phone with ordinary and privileged containers. They can still see each other's processes when they run as the same user |
+| New design, live processor and memory use | Written, and the pictures of all screens look right. Not on the phone yet |
 
 Other finds: `pip` gives up with a false version conflict when one download fails, so the workbench uses `uv` with retries.
 
 ## Next
 
-Needs the owner's hands: turn Read only off on the Engine tab, so that writing to the phone folder can be checked. Then the next part of phase 2 in `CLAUDE.md`: images that must be process 1.
+Install the redesigned app, check it with the owner, and repeat `engine/tests/run.sh` parts for signals and s6 on it. Then volumes and networks screens with volume backups.

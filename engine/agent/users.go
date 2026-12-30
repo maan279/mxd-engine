@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,9 +28,17 @@ import (
 //
 // It works through seccomp notifications: the kernel stops the container's socket and accept
 // calls and asks here. runc sends us the line to the kernel for every process it starts.
+//
+// The same line answers a second question. Images with s6-overlay, such as linuxserver.io's, refuse
+// to start unless they are process 1, which needs a process list of their own. When the main process
+// of such a container asks for its number, it is told 1.
+//
+// And it judges signals. Without process lists of their own, a container's root could end programs
+// of other containers and of the phone. So a signal only passes to processes of the same container.
 
 const (
 	usersSock    = "/run/mxd/users.sock"
+	usersFlag    = "/run/mxd/filters-users" // init makes this when Android's filter is there
 	firstAppUser = 10000
 
 	notifRecv  = 0xC0502100
@@ -69,8 +79,10 @@ func ioctl(fd int, req uintptr, p unsafe.Pointer) error {
 
 // Calls by architecture: 64-bit ARM, and 32-bit ARM programs on the same kernel.
 var callNames = map[uint32]map[int32]string{
-	unix.AUDIT_ARCH_AARCH64: {198: "socket", 202: "accept", 242: "accept4"},
-	unix.AUDIT_ARCH_ARM:     {281: "socket", 285: "accept", 366: "accept4"},
+	unix.AUDIT_ARCH_AARCH64: {198: "socket", 202: "accept", 242: "accept4", 172: "getpid",
+		129: "signal", 130: "signal", 138: "signal", 434: "signal"},
+	unix.AUDIT_ARCH_ARM: {281: "socket", 285: "accept", 366: "accept4", 20: "getpid",
+		37: "signal", 238: "signal", 178: "signal", 434: "signal"},
 }
 
 func usersMain() error {
@@ -85,28 +97,29 @@ func usersMain() error {
 		if err != nil {
 			return err
 		}
-		fds, err := receiveFDs(c)
+		fds, first, err := receiveFDs(c)
 		c.Close()
 		if err != nil {
 			log.Printf("container users: %v", err)
 			continue
 		}
 		for _, fd := range fds {
-			go (&userHelper{fd: fd}).serve()
+			go (&userHelper{fd: fd, first: first}).serve()
 		}
 	}
 }
 
-func receiveFDs(c *net.UnixConn) ([]int, error) {
+// receiveFDs also returns the number of the container's main process, which runc sends along.
+func receiveFDs(c *net.UnixConn) ([]int, int, error) {
 	c.SetDeadline(time.Now().Add(10 * time.Second))
 	b, oob := make([]byte, 1<<20), make([]byte, unix.CmsgSpace(16*4))
-	_, n, _, _, err := c.ReadMsgUnix(b, oob)
+	size, n, _, _, err := c.ReadMsgUnix(b, oob)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	msgs, err := unix.ParseSocketControlMessage(oob[:n])
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var all []int
 	for _, m := range msgs {
@@ -117,14 +130,22 @@ func receiveFDs(c *net.UnixConn) ([]int, error) {
 	for _, fd := range all {
 		unix.CloseOnExec(fd)
 	}
-	return all, nil
+	return all, mainProcess(b[:size]), nil
+}
+
+func mainProcess(state []byte) int {
+	var s struct{ State struct{ Pid int } }
+	json.Unmarshal(state, &s)
+	return s.State.Pid
 }
 
 type userHelper struct {
-	fd   int
-	once sync.Once
-	make chan makeSocket // to the thread that lives in the container's network
-	net  string          // which network that is
+	fd    int
+	first int    // the container's main process
+	group string // its control group
+	once  sync.Once
+	make  chan makeSocket // to the thread that lives in the container's network
+	net   string          // which network that is
 
 	mu      sync.Mutex
 	waiting map[uint64][]accepted // connections whose caller was interrupted, by listening socket
@@ -155,6 +176,7 @@ func (h *userHelper) serve() {
 		}
 	}()
 	// Hand the processor straight over between the program and us. Only makes it faster.
+	h.group = controlGroup(h.first)
 	quick := uint64(1)
 	ioctl(h.fd, notifFlags, unsafe.Pointer(&quick))
 	var busy sync.WaitGroup
@@ -174,8 +196,24 @@ func (h *userHelper) serve() {
 		if err := ioctl(h.fd, notifRecv, unsafe.Pointer(&n)); err != nil {
 			continue // the caller was interrupted or ended
 		}
+		if callNames[n.arch][n.nr] == "signal" {
+			if err := h.judgeSignal(int(int32(n.args[0]))); err != nil {
+				h.refuse(n, err)
+			} else {
+				h.pass(n)
+			}
+			continue
+		}
 		// Most containers run as root or a low user. They are answered right here.
 		user, process, err := callerOf(n.pid)
+		if err == nil && callNames[n.arch][n.nr] == "getpid" {
+			if process == h.first {
+				ioctl(h.fd, notifSend, unsafe.Pointer(&notifResp{id: n.id, val: 1}))
+			} else {
+				h.pass(n)
+			}
+			continue
+		}
 		if err != nil || user < firstAppUser {
 			h.pass(n)
 			continue
@@ -186,6 +224,59 @@ func (h *userHelper) serve() {
 			h.handle(n, process)
 		}()
 	}
+}
+
+// signalCalls take a process number first: kill, tkill, rt_sigqueueinfo and pidfd_open. tgkill is
+// left out, because Go and Java programs use it on themselves all the time.
+var signalCalls = []any{"kill", "tkill", "rt_sigqueueinfo", "pidfd_open"}
+
+func controlGroup(pid int) string {
+	b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
+	for l := range strings.Lines(string(b)) {
+		if g, ok := strings.CutPrefix(l, "0::"); ok {
+			return strings.TrimSpace(g)
+		}
+	}
+	return ""
+}
+
+func inGroup(group, parent string) bool {
+	return len(parent) > 1 && (group == parent || strings.HasPrefix(group, parent+"/"))
+}
+
+// judgeSignal answers as if the container had its own process list: what isn't in it doesn't exist.
+func (h *userHelper) judgeSignal(target int) error {
+	switch {
+	case target == 0: // the caller's own process group
+		return nil
+	case target == -1:
+		return unix.EPERM
+	case target > 0:
+		if inGroup(controlGroup(target), h.group) {
+			return nil
+		}
+		return unix.ESRCH
+	}
+	// A process group never spans containers, so one member is enough.
+	found := unix.ESRCH
+	filepath.WalkDir("/sys/fs/cgroup"+h.group, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() || len(h.group) < 2 {
+			return nil
+		}
+		b, _ := os.ReadFile(path + "/cgroup.procs")
+		for f := range strings.FieldsSeq(string(b)) {
+			pid, _ := strconv.Atoi(f)
+			if g, err := unix.Getpgid(pid); err == nil && g == -target {
+				found = 0
+				return filepath.SkipAll
+			}
+		}
+		return nil
+	})
+	if found == 0 {
+		return nil
+	}
+	return found
 }
 
 func (h *userHelper) pass(n notif) {
@@ -574,6 +665,47 @@ func askAboutSockets(s map[string]any) {
 	}
 	s["syscalls"] = append(rules, notifyRules(internet, accept)...)
 	s["listenerPath"] = usersSock
+}
+
+// sayProcess1 makes the kernel ask the helper about getpid. Every filter allows that call.
+func sayProcess1(s map[string]any) { askAbout(s, []any{"getpid"}) }
+
+// askAboutSignals replaces the rules for these calls. The helper also refuses kill(-1).
+func askAboutSignals(s map[string]any) { askAbout(s, signalCalls) }
+
+func askAbout(s map[string]any, calls []any) {
+	allowed := map[any]bool{}
+	var rules []any
+	for _, r := range list(s["syscalls"]) {
+		m := obj(r)
+		m["names"] = slices.DeleteFunc(list(m["names"]), func(n any) bool {
+			if !slices.Contains(calls, n) {
+				return false
+			}
+			allowed[n] = allowed[n] || m["action"] == "SCMP_ACT_ALLOW"
+			return true
+		})
+		if len(list(m["names"])) > 0 {
+			rules = append(rules, m)
+		}
+	}
+	ask := slices.DeleteFunc(slices.Clone(calls), func(n any) bool { return !allowed[n] && s["defaultAction"] != "SCMP_ACT_ALLOW" })
+	if len(ask) > 0 {
+		rules = append(rules, map[string]any{"names": ask, "action": "SCMP_ACT_NOTIFY"})
+		s["listenerPath"] = usersSock
+	}
+	s["syscalls"] = rules
+}
+
+// wantsProcess1 recognises s6-overlay, versions 1 to 3. systemd is left out on purpose: when it
+// shuts down it ends every process it can see, and a privileged container sees the phone's.
+func wantsProcess1(root string) bool {
+	for _, p := range []string{"package/admin/s6-overlay*", "etc/s6-overlay", "etc/s6/init"} {
+		if m, _ := filepath.Glob(filepath.Join(root, p)); len(m) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func familyRule(f any, action string) map[string]any {

@@ -71,7 +71,7 @@ App (Kotlin, Compose)
 | `engine/agent/forward.go` | Published ports and sharing changes while running |
 | `engine/agent/dns.go` | Follows the phone's network and passes on its name server |
 | `engine/agent/share.go` | Shows the one phone folder the owner picked to containers, as `/phone` |
-| `engine/agent/users.go` | Makes and accepts connections for container users that Android's traffic filter blocks |
+| `engine/agent/users.go` | Answers some kernel calls for containers: connections of users that Android's traffic filter blocks, signals, and "am I process 1" |
 | `engine/agent/stats.go` | Live memory and processor use of each container, read from the control groups |
 | `engine/agent/runc.go` | **The masking layer for containers** |
 | `engine/agent/filter.go` | Drops limits Android keeps for itself from Docker API calls |
@@ -92,7 +92,7 @@ Every part checks the kernel first. On a kernel that has the feature, nothing is
 
 | Missing | What happens instead |
 | --- | --- |
-| PID namespaces | The container shares the process list. `/proc` hides processes that aren't its own (`hidepid=2`). A seccomp rule refuses `kill(-1)`, which would signal the whole phone. When the container ends, containerd ends everything in its control group |
+| PID namespaces | The container shares the process list. `/proc` hides processes that aren't its own (`hidepid=2`). A seccomp rule refuses `kill(-1)`, which would signal the whole phone. Every other `kill`, `tkill`, `rt_sigqueueinfo` and `pidfd_open` goes to `users.go`, which only lets it through to processes of the same container. Found on 2026-12-30, when a linuxserver.io image ended the nginx of another container. `tgkill` isn't judged, because Go and Java programs use it all the time. The main process of an s6-overlay image is told that it is process 1. systemd isn't, on purpose: when it shuts down it ends every process it can see. When the container ends, containerd ends everything in its control group |
 | IPC namespaces, System V memory, message queues | The namespace and the `mqueue` mount are left out. `libsysvshm.so` provides `shmget` and friends on top of `/dev/shm` |
 | User namespaces | Left out. Docker doesn't use them by default |
 | `pids`, `cpu` and other control groups Android keeps | The limit is dropped before Docker sees it, because Docker would refuse the container |
@@ -101,7 +101,7 @@ Every part checks the kernel first. On a kernel that has the feature, nothing is
 
 Restarting, loading kernel modules and `kexec` are refused for every container, privileged ones too.
 
-Known limits, also in `README.md`: images that must be process 1 (s6-overlay, linuxserver.io, systemd) don't work; System V semaphores and message queues don't exist; the shared memory library isn't loaded into statically linked programs or PC (amd64) images; IPv6 inside the engine has no address translation. Isolation is weaker than on a PC.
+Known limits, also in `README.md`: images that run systemd don't work; containers running as the same user can see each other's processes, with their settings, because the kernel compares users and not containers; System V semaphores and message queues don't exist; the shared memory library isn't loaded into statically linked programs or PC (amd64) images; IPv6 inside the engine has no address translation. Isolation is weaker than on a PC.
 
 ### What touches the phone
 
@@ -180,7 +180,7 @@ bash scripts/debug.sh
 | No internet in the engine | `slirp4netns` lines in `engine.log`. Then try `nslookup` and `curl` from the app's terminal |
 | Connections of one container hang, others work | It runs as a user from 10000 up and the helper isn't running: see `/data/log/users.log` in the engine and `engine/agent/users.go`. Compare with the same container as root |
 | A container can't start: `runc` or `OCI runtime` error | The masking layer. The bundle's `config.json` is in `/run/docker/containerd/daemon/io.containerd.runtime.v2.task/moby/ID/` |
-| A container complains about process 1 | One of the known limits |
+| A container complains about process 1 | systemd is a known limit. For s6-overlay see `wantsProcess1` in `engine/agent/users.go` and `/data/log/users.log` |
 | Exit code 137 | Killed for memory. See `dmesg` |
 
 ## Work left, in order
@@ -202,8 +202,8 @@ bash scripts/debug.sh
 ### Phase 2: fill the gaps other apps leave
 
 - Share a phone folder with containers. Mount it from the phone side, and only the folder the owner picks.
-- Make images that insist on being process 1 work, or tell the user why they don't when one is started.
-- Show live CPU and memory for each container.
+- Done on 2026-12-30: phone folder, tool store, image import, live processor and memory use, s6-overlay images. Still open: tell the user why when a systemd image is started.
+- If the helper in `users.go` ever ends, running containers lose the calls it answers until they restart. Find a way to hand its lines over.
 - Volumes and networks screens, and backup and restore of volumes to phone storage.
 - More tools for the store. n8n, Uptime Kuma and Gitea are still simple templates under New project.
 - Several files per project, and `.env` editing.

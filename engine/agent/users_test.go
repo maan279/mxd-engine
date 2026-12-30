@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -72,5 +73,52 @@ func TestPeerAddress(t *testing.T) {
 	}
 	if b := peerBytes(&unix.SockaddrInet6{}); len(b) != 28 || b[0] != 10 {
 		t.Error(b)
+	}
+}
+
+func TestS6ImagesAreToldTheyAreProcess1(t *testing.T) {
+	root := t.TempDir()
+	if wantsProcess1(root) {
+		t.Error("an empty image was taken for s6")
+	}
+	os.MkdirAll(root+"/package/admin/s6-overlay-3.2.1.0", 0o755)
+	if !wantsProcess1(root) {
+		t.Error("s6-overlay was not recognised")
+	}
+	var s map[string]any
+	json.Unmarshal([]byte(`{"defaultAction":"SCMP_ACT_ERRNO","syscalls":[{"names":["read","getpid"],"action":"SCMP_ACT_ALLOW"},{"names":["getpid"],"action":"SCMP_ACT_ALLOW"}]}`), &s)
+	sayProcess1(s)
+	if len(list(s["syscalls"])) != 2 || actionsFor(s, "getpid")["any"] != "SCMP_ACT_NOTIFY" || actionsFor(s, "read")["any"] != "SCMP_ACT_ALLOW" {
+		t.Error(s)
+	}
+	if p := mainProcess([]byte(`{"ociVersion":"1.2.0","pid":9,"state":{"id":"x","pid":7}}`)); p != 7 {
+		t.Error(p)
+	}
+}
+
+func TestSignalsStayInTheContainer(t *testing.T) {
+	for _, c := range []struct {
+		filter string
+		asked  bool
+	}{
+		{`{"defaultAction":"SCMP_ACT_ERRNO","syscalls":[{"names":["read","kill","tkill"],"action":"SCMP_ACT_ALLOW"}]}`, true},
+		{`{"defaultAction":"SCMP_ACT_ERRNO","syscalls":[{"names":["read"],"action":"SCMP_ACT_ALLOW"}]}`, false},
+		{`null`, true},
+	} {
+		var s map[string]any
+		json.Unmarshal([]byte(c.filter), &s)
+		s = guardSeccomp(s)
+		askAboutSignals(s)
+		a := actionsFor(s, "kill")
+		if want := map[bool]int{true: 1, false: 0}[c.asked]; len(a) != want || c.asked && a["any"] != "SCMP_ACT_NOTIFY" {
+			t.Errorf("%s: %v", c.filter, a)
+		}
+	}
+	h := &userHelper{group: "/docker/abc"}
+	if h.judgeSignal(0) != nil || h.judgeSignal(-1) != unix.EPERM || h.judgeSignal(1) != unix.ESRCH || h.judgeSignal(-1<<30) != unix.ESRCH {
+		t.Error("wrong judgement")
+	}
+	if !inGroup("/docker/abc", "/docker/abc") || !inGroup("/docker/abc/x", "/docker/abc") || inGroup("/docker/abcd", "/docker/abc") || inGroup("/x", "/") || inGroup("", "") {
+		t.Error("wrong control group")
 	}
 }

@@ -96,7 +96,7 @@ private fun LoadBar(m: Model, groups: List<Group>, hues: Map<String, Int>, state
     val ours = used.sumOf { it.second }
     val other = (total - state.info.memAvailable - ours).coerceAtLeast(0)
     val free = state.info.memAvailable
-    val words = "Containers use ${size(ours)} of memory, ${size(free)} of ${size(total)} is free"
+    val words = "Containers use ${size(ours)} of memory, the rest of the phone ${size(other)}, ${size(free)} of ${size(total)} is free"
     Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 20.dp)) {
         Row(
             Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
@@ -108,8 +108,8 @@ private fun LoadBar(m: Model, groups: List<Group>, hues: Map<String, Int>, state
             Spacer(Modifier.weight((free.toFloat() / total).coerceAtLeast(0.01f)))
         }
         FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("${size(ours)} in containers", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.labelMedium)
-            Text("${size(other)} rest of the phone", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${size(ours)} containers", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.labelMedium)
+            Text("${size(other)} phone", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("${size(free)} free", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -143,7 +143,7 @@ private fun GroupRow(
             .background(if (open) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent),
     ) {
         Row(
-            Modifier.fillMaxWidth().clickable { if (single != null) onContainer(single) else onToggle() }.padding(start = 12.dp, end = 12.dp).heightIn(min = 68.dp),
+            Modifier.fillMaxWidth().clickable { if (single != null) onContainer(single) else onToggle() }.padding(horizontal = 12.dp).heightIn(min = 68.dp).padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(12.dp, 36.dp).clip(RoundedCornerShape(4.dp)).background(if (g.running > 0) color else MaterialTheme.colorScheme.surfaceContainerHighest))

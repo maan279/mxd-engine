@@ -16,17 +16,19 @@ const realRunc = "/usr/local/bin/runc"
 type kernelGaps struct {
 	pid, ipc, user, pids bool
 	users                bool // Android drops the traffic of users from 10000 up: see users.go
+	helper               bool // the helper in users.go runs
 }
 
 func findGaps() kernelGaps {
 	missing := func(p string) bool { _, err := os.Stat(p); return err != nil }
 	c, _ := os.ReadFile("/sys/fs/cgroup/cgroup.controllers")
 	return kernelGaps{
-		pid:   missing("/proc/self/ns/pid"),
-		ipc:   missing("/proc/self/ns/ipc"),
-		user:  missing("/proc/self/ns/user"),
-		pids:  !slices.Contains(strings.Fields(string(c)), "pids"),
-		users: !missing(usersSock),
+		pid:    missing("/proc/self/ns/pid"),
+		ipc:    missing("/proc/self/ns/ipc"),
+		user:   missing("/proc/self/ns/user"),
+		pids:   !slices.Contains(strings.Fields(string(c)), "pids"),
+		users:  !missing(usersFlag),
+		helper: !missing(usersSock),
 	}
 }
 
@@ -86,6 +88,9 @@ func maskBundle(bundle string, g kernelGaps) error {
 		}
 	}
 	maskSpec(spec, g, usesArm64Loader(root))
+	if linux := obj(spec["linux"]); linux != nil && g.pid && g.helper && wantsProcess1(root) {
+		sayProcess1(filterIn(linux))
+	}
 	out, err := json.Marshal(spec)
 	if err != nil {
 		return err
@@ -116,6 +121,8 @@ func maskSpec(spec map[string]any, g kernelGaps, arm64 bool) {
 	if linux == nil {
 		return
 	}
+	// A container that joins another one's process list, or the phone's, is meant to reach it.
+	ownList := slices.ContainsFunc(list(linux["namespaces"]), func(n any) bool { return obj(n)["type"] == "pid" && obj(n)["path"] == nil })
 	drop := map[string]bool{"pid": g.pid, "ipc": g.ipc, "user": g.user}
 	linux["namespaces"] = slices.DeleteFunc(list(linux["namespaces"]), func(n any) bool {
 		t, _ := obj(n)["type"].(string)
@@ -159,15 +166,23 @@ func maskSpec(spec map[string]any, g kernelGaps, arm64 bool) {
 		}
 		// ...and refuse the calls that would hit the whole phone.
 		linux["seccomp"] = guardSeccomp(obj(linux["seccomp"]))
-	}
-	if g.users {
-		s := obj(linux["seccomp"])
-		if s == nil {
-			s = map[string]any{"defaultAction": "SCMP_ACT_ALLOW"}
-			linux["seccomp"] = s
+		if g.helper && ownList {
+			askAboutSignals(filterIn(linux))
 		}
-		askAboutSockets(s)
 	}
+	if g.users && g.helper {
+		askAboutSockets(filterIn(linux))
+	}
+}
+
+// filterIn returns the container's filter, and makes one that allows everything if there is none.
+func filterIn(linux map[string]any) map[string]any {
+	if s := obj(linux["seccomp"]); s != nil {
+		return s
+	}
+	s := map[string]any{"defaultAction": "SCMP_ACT_ALLOW"}
+	linux["seccomp"] = s
+	return s
 }
 
 // phoneWide calls act on the whole phone, so no container gets them.

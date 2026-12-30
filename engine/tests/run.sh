@@ -44,6 +44,10 @@ done
 # Things that need the masking layer when the kernel lacks PID or IPC namespaces.
 t "container can't signal every process" sh -c "docker run --rm --user 0 busybox:stable sh -c 'kill -0 -1' 2>&1 | grep -qi 'not permitted'"
 t "container can't see other processes" sh -c "[ \$(docker run --rm busybox:stable sh -c 'ls -d /proc/[0-9]* | wc -l') -lt 8 ]"
+t "container can't end another container's process" sh -c "docker run -d --name vic busybox:stable sleep 300 && p=\$(docker inspect -f '{{.State.Pid}}' vic) &&
+  docker run --rm busybox:stable sh -c \"! kill -9 \$p && ! kill -9 1 && { sleep 99 & kill \\\$!; }\" && docker run --rm --privileged busybox:stable sh -c \"! kill -9 \$p && ! kill -0 -1\" &&
+  docker inspect -f '{{.State.Status}}' vic | grep -q running; r=\$?; docker rm -f vic; exit \$r"
+t "s6-overlay image (needs to be process 1)" sh -c "docker rm -f s6 >/dev/null 2>&1; docker run -d --name s6 linuxserver/nginx:latest; for i in \$(seq 90); do docker exec s6 curl -fsS http://127.0.0.1/ 2>/dev/null | grep -qi welcome && docker stop s6 && docker rm s6 && exit 0; sleep 2; done; docker logs --tail 5 s6; docker rm -f s6; exit 1"
 t "stopping a container ends all its processes" sh -c "docker run -d --name kids busybox:stable sh -c 'sleep 4242 & sleep 4242' && docker rm -f kids && sleep 1 && for f in /proc/[0-9]*/cmdline; do [ \"\$(tr '\\0' ' ' < \$f 2>/dev/null)\" != 'sleep 4242 ' ] || exit 1; done"
 for tag in 18-alpine 18; do
   t "PostgreSQL $tag" sh -c "docker rm -f pg >/dev/null 2>&1; docker run -d --name pg -e POSTGRES_PASSWORD=x postgres:$tag >/dev/null; for i in \$(seq 60); do docker exec pg psql -h 127.0.0.1 -U postgres -Atc 'select 41+1' 2>/dev/null | grep -q 42 && docker rm -fv pg && exit 0; sleep 2; done; docker logs --tail 5 pg; exit 1"

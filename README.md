@@ -16,7 +16,8 @@ Needs root (Magisk, KernelSU or APatch), a 64-bit ARM phone with Android 12 or l
 ## Limits
 
 - On phones without PID namespaces, containers share the phone's process list. They can't see or signal everything on it, but the separation is weaker than on a PC. Only run images you trust, and be careful with `--privileged`.
-- Images that insist on being process 1 don't work on those phones. The common ones are images from linuxserver.io, others built with s6-overlay, and images that run systemd.
+- Images that run systemd don't work on those phones. Images from linuxserver.io and others built with s6-overlay do.
+- Containers that run as the same user can see each other's processes and their settings, such as passwords given as environment variables. They can't end each other's processes.
 - Android may keep the processor and process-count limits to itself. Then `cpus` and `pids_limit` are ignored instead of stopping the container.
 
 ## Build
