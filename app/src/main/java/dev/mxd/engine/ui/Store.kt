@@ -88,7 +88,7 @@ private fun InstalledRow(m: Model, id: String, title: String, color: Color) {
             }
         }
     }
-    if (remove) Confirm("Remove $title?", "Its containers and files are deleted. What it saved in volumes stays: you find it under Engine, Volumes.", "Remove", { remove = false }) { m.deleteProject(id) }
+    if (remove) Confirm("Remove $title?", "Its containers and its project folder are deleted for good, with everything it saved in that folder. Only what it saved in volumes stays: you find it under Engine, Volumes.", "Remove", { remove = false }) { m.deleteProject(id) }
 }
 
 /** [color] is the project's colour once the tool is installed. */

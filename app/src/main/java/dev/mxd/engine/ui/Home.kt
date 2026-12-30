@@ -216,7 +216,7 @@ private fun ProjectActions(m: Model, p: String, mine: List<Container>, ports: Li
             }
         }
     }
-    if (delete) Confirm("Delete $p?", "Its containers and project files are deleted. Named volumes are kept.", "Delete", { delete = false }) { m.deleteProject(p) }
+    if (delete) Confirm("Delete $p?", "Its containers and its folder are deleted for good, with everything saved in that folder. Volumes are kept.", "Delete", { delete = false }) { m.deleteProject(p) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)

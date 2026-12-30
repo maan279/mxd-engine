@@ -6,7 +6,7 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 - GitHub repository made, signing keys made and stored as repository secrets. The keys are in `~/mxd-engine-keys` on the phone; the owner must back them up.
 - GitHub build passes since `21dd7c1`. Two fixes were needed: a test that started in `/root`, and `hashFiles`, which stops at the `bin/runc` link.
-- The phone runs GitHub's version code 27 (run 52796743541, engine `8c42f80e3c5d`), signed with the release key. The new engine took over within 22 s with all contents intact. That run's virtual phone checks passed too.
+- The phone runs GitHub's version code 31 (run 52807799226, engine `8c42f80e3c5d`, the same as in 27), signed with the release key. The update kept every container running: only the app was replaced.
 - GitHub's file storage gives this phone only about 15 to 20 KB/s per connection, and connections drop. `scripts/fetch-artifact.py` uses eight at once and tries pieces again.
 
 ## This phone's kernel (read through root)
@@ -58,6 +58,9 @@ Other finds: `pip` gives up with a false version conflict when one download fail
 
 - Version 27 on the phone, tested through the engine's API: volume backup and restore with a running Redis (old data, owners, modes and links come back; a cut-off file is refused and changes nothing; the container restarts), a network without internet, the zsh setup with its plugins and splash, the styled shells in a bash and a plain sh container, reading an online image's ports, and installing a small app with the store's installer and a project file in the store's format.
 - Not tested by anyone yet: the new screens by hand, the file pickers for backup and restore, community apps and compose files installed from the store, the new key rows, and Update on Kali and the workbench (their terminals get the new look only after that).
+
+- Version 31: Tools lists only what is installed, Browse is its own page, the terminal keeps its text size and has settings, tabs keep their state. Community apps are checked weekly on GitHub: 581 of 942 left after checks and merging. GitHub search from this phone (same steps in Python): "uptime monitor" gave 8 of 30 in 62 s; the app reuses connections, its own speed is not measured yet.
+- After 31, not on the phone yet: clearer warnings that deleting a project also deletes data in its folder (many GitHub projects save there).
 
 ## Next
 
