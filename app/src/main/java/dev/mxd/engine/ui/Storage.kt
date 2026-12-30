@@ -25,6 +25,7 @@ private val nameRule = Regex("[a-zA-Z0-9][a-zA-Z0-9_.-]+")
 
 private fun names(l: List<String>) = when (l.size) { 1 -> l[0]; 2 -> "${l[0]} and ${l[1]}"; else -> "${l[0]} and ${l.size - 1} others" }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VolumesScreen(m: Model, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
@@ -53,7 +54,7 @@ internal fun VolumesScreen(m: Model, onClose: () -> Unit) {
         item {
             Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) {
                 Muted("Volumes hold what containers save. Back one up to keep its data safe outside the engine.")
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { create = true }) { Text("Create") }
                     if (leftovers.isNotEmpty()) FilledTonalButton(onClick = { tidy = true }) { Text("Delete leftovers") }
                 }

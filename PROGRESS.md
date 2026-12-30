@@ -56,6 +56,8 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 Other finds: `pip` gives up with a false version conflict when one download fails, so the workbench uses `uv` with retries.
 
+- Built, not yet on the phone: volumes screen with backup and restore, networks screen, store with community catalogs and Docker Hub search, zsh and the neon terminal, Terminal on every tool, Update for tools. Tried on the phone so far: the zsh setup and splash in a throwaway container, the styled shells in a bash and a plain sh container, and reading an online image's ports and architecture (24 s on a slow connection). The restore logic has unit tests only.
+
 ## Next
 
 Read the virtual phone's result of run 52784601632. The owner tries the new design. Then volumes and networks screens with volume backups.

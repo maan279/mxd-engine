@@ -129,7 +129,8 @@ object Catalog {
         val proto = s.substringAfter('/', "tcp").lowercase()
         val parts = s.substringBefore('/').split(':')
         val inside = parts.last().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-        val phone = parts.getOrNull(parts.size - 2)?.toIntOrNull()?.takeIf { it in 1..65535 } ?: inside
+        // Ranges and placeholders are skipped rather than guessed.
+        val phone = if (parts.size == 1) inside else parts[parts.size - 2].toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
         return if (proto == "tcp" || proto == "udp") AppPort(inside, proto, phone) else null
     }
 

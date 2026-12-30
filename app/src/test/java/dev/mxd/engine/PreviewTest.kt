@@ -64,6 +64,13 @@ class PreviewTest {
         rule.runOnUiThread { m.show(c, images, listOf("ai-agents", "kali", "postgres"), use); m.showMore(volumes, networks, apps) }
     }
 
+    /** Without an engine the screens report a lost connection, which would cover them. */
+    private fun quiet() {
+        rule.waitForIdle(); Thread.sleep(400); rule.waitForIdle()
+        rule.runOnUiThread { m.message = null }
+        rule.mainClock.advanceTimeBy(12_000)
+    }
+
     private fun all(kind: String) {
         shot("$kind-off")
         state.value = EngineState.Starting("Starting Docker"); shot("$kind-starting")
@@ -88,8 +95,9 @@ class PreviewTest {
         rule.runOnUiThread { m.tab = Tab.Engine }; shot("$kind-engine")
         rule.onNodeWithText("Images").performScrollTo().performClick(); shot("$kind-images")
         rule.onNodeWithContentDescription("Close").performClick()
-        rule.onNodeWithText("Volumes").performScrollTo().performClick(); shot("$kind-volumes")
+        rule.onNodeWithText("Volumes").performScrollTo().performClick(); quiet(); shot("$kind-volumes")
         rule.onNodeWithContentDescription("Close").performClick()
-        rule.onNodeWithText("Networks").performScrollTo().performClick(); shot("$kind-networks")
+        quiet()
+        rule.onNodeWithText("Networks").performScrollTo().performClick(); quiet(); shot("$kind-networks")
     }
 }
