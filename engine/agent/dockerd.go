@@ -44,6 +44,7 @@ func adaptDockerd(from, to, version string) error {
 }
 
 func dockerdMain(args []string) {
+	mendVolumes()
 	path := officialDockerd
 	if findGaps().pid {
 		version, _ := os.ReadFile("/etc/mxd-version")

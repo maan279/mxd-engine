@@ -32,6 +32,11 @@ class Settings(private val context: Context) {
         get() = prefs.getBoolean("phoneReadOnly", true)
         set(v) = prefs.edit().putBoolean("phoneReadOnly", v).apply()
 
+    /** Links to the lists of apps that the store shows below the tested tools. */
+    var catalogs: List<String>
+        get() = (prefs.getString("catalogs", null) ?: Catalog.COMMUNITY).lines().filter { it.isNotBlank() }
+        set(v) = prefs.edit().putString("catalogs", v.joinToString("\n")).apply()
+
     val token: String
         get() = prefs.getString("token", null) ?: ByteArray(32)
             .also { SecureRandom().nextBytes(it) }

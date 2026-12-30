@@ -73,6 +73,10 @@ App (Kotlin, Compose)
 | `engine/agent/share.go` | Shows the one phone folder the owner picked to containers, as `/phone` |
 | `engine/agent/users.go` | Answers some kernel calls for containers: connections of users that Android's traffic filter blocks, signals, and "am I process 1" |
 | `engine/agent/stats.go` | Live memory and processor use of each container, read from the control groups |
+| `engine/agent/volumes.go` | Lists volumes, and backs up and restores them as `.tar.gz`. Containers that use one are stopped meanwhile |
+| `app/.../core/Catalog.kt` | The online part of the store: community catalogs, Docker Hub search, and turning an entry into a project |
+| `app/.../ui/Storage.kt` | Volumes and networks screens |
+| `engine/rootfs/etc/zsh/zshrc`, `usr/lib/mxd/splash` | The terminal's look. Containers get theirs from `assets/tools/common/` |
 | `engine/agent/runc.go` | **The masking layer for containers** |
 | `engine/agent/filter.go` | Drops limits Android keeps for itself from Docker API calls |
 | `engine/agent/server.go` | `/_engine/...` is ours, everything else goes to the Docker API |
@@ -119,6 +123,8 @@ While the engine runs: a control group `/sys/fs/cgroup/mxd`, two loop devices, o
 - **The phone folder goes through a small FUSE file system** (`engine/agent/share.go`), on by choice and read only by default. Android's storage refuses every user except root and its own, so a plain mount would fail for most containers. It works on Android's storage view (`/mnt/user/...`), not on `/data/media`: there, other apps kept seeing deleted files and could be locked out. The owner agreed to this on 2026-12-30. To test it for real, see `TestShareForReal`.
 - **Tools are not part of the app.** The app only carries their project files; images are downloaded, or imported from a file made with `docker save`. The owner decided on 2026-12-30 that the engine itself stays inside the APK (about 121 MB). Only list a tool after it ran on a real phone, and give the measured size and memory.
 - **The look.** Four tabs: Home, Tools, Terminal, Engine. Home answers "what runs, and what does it cost my phone": one memory bar, one section for each project. A project has one colour everywhere, and those colours are used for nothing else. Yellow is for the main action. Lists sit straight on the background instead of in cards; details open in a sheet. The typeface is Instrument Sans (`licenses/`). `PreviewTest` saves pictures of all screens, dark, light and small with large text; GitHub keeps them as `previews`. Look at them after every change to a screen.
+- **The store has three layers.** Tested tools come first; their list is read from `main` on GitHub, so a new one in `assets/tools/` reaches every installed app without an update. That also means: only push a tool to `main` after it ran on a phone. Below them are community catalogs in Portainer's format, and Docker Hub search. Both are marked as untested. Entries that want Docker's socket, devices, the host network or full rights are left out, and compose files are shown before they start.
+- **The terminal follows the owner's Termux** (asked for on 2026-12-30): neon green on near black, JetBrains Mono Nerd Font, a two-line prompt. It must never show the owner's name; the prompt says `root@mxd`.
 - **License GPL-3.0.** Don't copy code from Podroid: it is listed as GPL-2.0.
 
 - **One name in dockerd is changed** on kernels without PID namespaces, at the first start (`engine/agent/dockerd.go`). Docker's builder looks at `/proc/N/ns/pid` and refuses to start without it. The copy looks at another file of the same kind. Everything else is Docker's official build. If a new Docker version drops that lookup, the official file is used as it is.
@@ -204,7 +210,6 @@ bash scripts/debug.sh
 - Share a phone folder with containers. Mount it from the phone side, and only the folder the owner picks.
 - Done on 2026-12-30: phone folder, tool store, image import, live processor and memory use, s6-overlay images. Still open: tell the user why when a systemd image is started.
 - If the helper in `users.go` ever ends, running containers lose the calls it answers until they restart. Find a way to hand its lines over.
-- Volumes and networks screens, and backup and restore of volumes to phone storage.
 - More tools for the store. n8n, Uptime Kuma and Gitea are still simple templates under New project.
 - Several files per project, and `.env` editing.
 - An optional memory limit for the whole engine, so heavy containers can't push other apps out.

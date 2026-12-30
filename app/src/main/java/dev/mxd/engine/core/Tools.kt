@@ -23,7 +23,14 @@ data class Tool(
     }
 
     companion object {
-        fun parse(json: String): List<Tool> = JSONArray(json).let { a ->
+        private val safe = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
+
+        /** The list can come from the internet, so names that could lead out of the tool's folder are refused. */
+        fun parse(json: String): List<Tool> = read(json).onEach { t ->
+            require(safe.matches(t.id) && t.files.all(safe::matches)) { "The tool list has a bad name in it" }
+        }
+
+        private fun read(json: String): List<Tool> = JSONArray(json).let { a ->
             List(a.length()) { i ->
                 a.getJSONObject(i).run {
                     Tool(

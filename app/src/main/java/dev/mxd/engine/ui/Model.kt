@@ -4,12 +4,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.mxd.engine.core.AppPort
+import dev.mxd.engine.core.Catalog
 import dev.mxd.engine.core.Container
 import dev.mxd.engine.core.Engine
+import dev.mxd.engine.core.EngineApi
 import dev.mxd.engine.core.Image
+import dev.mxd.engine.core.ImageInfo
+import dev.mxd.engine.core.Network
+import dev.mxd.engine.core.Online
 import dev.mxd.engine.core.RunInput
+import dev.mxd.engine.core.StoreApp
 import dev.mxd.engine.core.Tool
 import dev.mxd.engine.core.Usage
+import dev.mxd.engine.core.Volume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,12 +47,14 @@ internal fun loads(before: Usage?, now: Usage): Map<String, Load> = now.containe
 }
 
 /** What the screens show. Lives as long as the app, so long downloads survive rotation. */
-class Model(val engine: Engine, private val asset: (String) -> String = { error("no tools") }) {
+class Model(val engine: Engine, private val online: Online? = null, private val asset: (String) -> String = { error("no tools") }) {
     private val scope: CoroutineScope = MainScope()
     private val api get() = engine.api
     var containers by mutableStateOf<List<Container>>(emptyList()); private set
     var images by mutableStateOf<List<Image>>(emptyList()); private set
     var projects by mutableStateOf<List<String>>(emptyList()); private set
+    var volumes by mutableStateOf<List<Volume>?>(null); private set
+    var networks by mutableStateOf<List<Network>?>(null); private set
     var loaded by mutableStateOf(false); private set
     var usage by mutableStateOf<Map<String, Load>>(emptyMap()); private set
     private var lastUsage: Usage? = null
@@ -74,17 +84,21 @@ class Model(val engine: Engine, private val asset: (String) -> String = { error(
         containers = c; images = i; projects = p; usage = u; loaded = true
     }
 
+    internal fun showMore(v: List<Volume>, n: List<Network>, apps: List<StoreApp>) { volumes = v; networks = n; community = apps; storeLoaded = true }
+
     fun reset() {
+        volumes = null; networks = null
         usage = emptyMap(); lastUsage = null
         containers = emptyList(); images = emptyList(); projects = emptyList(); loaded = false
         terminals.forEach { it.close() }; terminals.clear(); terminal = 0
     }
 
-    private fun act(key: String, block: () -> Unit) {
+    private fun act(key: String, after: suspend () -> Unit = {}, block: () -> Unit) {
         if (key in busy) return
         busy += key
         scope.launch {
             withContext(Dispatchers.IO) { runCatching(block) }.onFailure { message = it.message }
+            after()
             busy -= key
             refresh()
         }
@@ -131,9 +145,15 @@ class Model(val engine: Engine, private val asset: (String) -> String = { error(
     fun compose(project: String, title: String, vararg args: String) =
         run("$title $project", listOf("docker", "compose", "--progress", "plain") + args, project)
 
-    fun saveProject(name: String, text: String, start: Boolean) =
-        if (start) run("Start $name", listOf("docker", "compose", "--progress", "plain", "up", "-d", "--build"), name, before = { api.writeFile(name, text) })
-        else act(name) { api.writeFile(name, text) }
+    /** [env] holds settings from a catalog. Null leaves the project's own settings alone. */
+    fun saveProject(name: String, text: String, start: Boolean, env: String? = null) {
+        fun write() {
+            api.writeFile(name, text)
+            if (env != null) { api.writeFile(name, env, ".env"); if ("stack.env" in text) api.writeFile(name, env, "stack.env") }
+        }
+        if (start) run("Start $name", listOf("docker", "compose", "--progress", "plain", "up", "-d", "--build"), name, before = ::write)
+        else act(name) { write() }
+    }
 
     suspend fun readProject(name: String) = withContext(Dispatchers.IO) { runCatching { api.readFile(name) }.getOrDefault("") }
 
@@ -152,7 +172,65 @@ class Model(val engine: Engine, private val asset: (String) -> String = { error(
 
     // ---- Tools ----
 
-    val tools: List<Tool> by lazy { Tool.parse(asset("tools/catalog.json")) }
+    private val ownTools by lazy { Tool.parse(asset("tools/catalog.json")) }
+    private var newerTools by mutableStateOf<List<Tool>?>(null)
+
+    /** The tested tools: the list on the internet when it was read, otherwise the one in the app. */
+    val tools: List<Tool> get() = newerTools ?: ownTools
+    var community by mutableStateOf<List<StoreApp>>(emptyList()); private set
+    var storeLoading by mutableStateOf(false); private set
+    var storeError by mutableStateOf<String?>(null); private set
+    private var storeLoaded = false
+
+    /** Reads the catalogs at most once a day, unless [again] is set. Copies from last time show at once. */
+    fun loadStore(again: Boolean = false) {
+        val net = online ?: return
+        if (storeLoading || storeLoaded && !again) return
+        storeLoading = true; storeError = null
+        val links = engine.settings.catalogs
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                fun show(texts: List<String?>) {
+                    val tested = texts.firstOrNull()?.let { t -> runCatching { Tool.parse(t) }.getOrNull() }
+                    val apps = texts.drop(1).flatMap { t -> t?.let { runCatching { Catalog.parse(it) }.getOrNull() }.orEmpty() }.distinctBy { it.id to (it.image ?: it.stack) }
+                    scope.launch { if (tested != null) newerTools = tested; community = apps }
+                }
+                val all = listOf(Catalog.TOOLS + "/catalog.json") + links
+                val texts = all.map(net::saved).toMutableList()
+                show(texts)
+                val problems = all.mapIndexedNotNull { i, url ->
+                    if (!again && texts[i] != null && net.isFresh(url)) return@mapIndexedNotNull null
+                    runCatching {
+                        val t = net.get(url)
+                        if (i == 0) Tool.parse(t) else Catalog.parse(t)
+                        net.save(url, t); texts[i] = t
+                    }.exceptionOrNull()?.let { "$url: ${it.message}" }
+                }
+                show(texts)
+                scope.launch { storeError = problems.firstOrNull(); storeLoaded = problems.isEmpty(); storeLoading = false }
+            }
+        }
+    }
+
+    suspend fun searchHub(text: String): Result<List<StoreApp>> = withContext(Dispatchers.IO) {
+        runCatching { Catalog.hub((online ?: throw IOException("offline")).get("https://hub.docker.com/v2/search/repositories?page_size=25&query=" + EngineApi.enc(text))) }
+    }
+
+    suspend fun fetch(url: String): Result<String> = withContext(Dispatchers.IO) { runCatching { (online ?: throw IOException("offline")).get(url) } }
+
+    /** Asks the image's registry which ports and folders it uses and whether it is made for phones. */
+    suspend fun imageInfo(image: String): ImageInfo? = withContext(Dispatchers.IO) {
+        runCatching {
+            val out = StringBuilder()
+            val code = api.run(listOf("sh", "-c", "exec timeout 60 docker buildx imagetools inspect \"$1\" --format '{{json .Image}}' 2>/dev/null", "sh", image)) { out.append(it) }
+            if (code == 0) ImageInfo.parse(out.toString()) else null
+        }.getOrNull()
+    }
+
+    fun takenPorts(): Set<Int> = engine.ports.value.map { it.port }.toSet()
+
+    fun installApp(a: StoreApp, name: String, ports: List<AppPort>, answers: Map<String, String>) =
+        run("Install ${a.title}", listOf("sh", "/usr/lib/mxd/tool-install", name), before = { api.writeFile(name, a.compose(ports, answers)) })
 
     fun toolName(id: String): String? = runCatching { tools }.getOrNull()?.firstOrNull { it.id == id }?.name
 
@@ -162,8 +240,13 @@ class Model(val engine: Engine, private val asset: (String) -> String = { error(
     })
 
     /** Files that several tools share are in the common folder. */
-    private fun writeToolFiles(t: Tool) = t.files.forEach { f ->
-        api.writeFile(t.id, runCatching { asset("tools/${t.id}/$f") }.getOrElse { asset("tools/common/$f") }, f)
+    private fun writeToolFiles(t: Tool) {
+        fun all(read: (String) -> String) = t.files.map { f -> f to runCatching { read("${t.id}/$f") }.getOrElse { read("common/$f") } }
+        // Never a mix of old and new files: all from the internet, or all from the app.
+        val files = runCatching { all { online!!.get("${Catalog.TOOLS}/$it") } }.getOrElse { e ->
+            if (t in ownTools) all { asset("tools/$it") } else throw IOException("Could not download the tool's files: ${e.message}")
+        }
+        files.forEach { (f, text) -> api.writeFile(t.id, text, f) }
     }
 
     /** Puts this app's version of the tool in place and downloads newer images. Settings and data stay. */
@@ -193,6 +276,32 @@ class Model(val engine: Engine, private val asset: (String) -> String = { error(
         t.id, after = { code -> if (code == 0) act(t.id) { api.deleteProject(t.id) } },
     )
 
+    // ---- Volumes and networks ----
+
+    suspend fun loadVolumes() { withContext(Dispatchers.IO) { runCatching { api.volumes() } }.onSuccess { volumes = it }.onFailure { message = it.message } }
+    suspend fun loadNetworks() { withContext(Dispatchers.IO) { runCatching { api.networks() } }.onSuccess { networks = it }.onFailure { message = it.message } }
+
+    fun createVolume(name: String) = act("new volume", ::loadVolumes) { api.createVolume(name) }
+    fun deleteVolumes(all: List<Volume>) = act(all.singleOrNull()?.name ?: "volumes", ::loadVolumes) { all.forEach { api.removeVolume(it.name) } }
+    fun createNetwork(name: String, internal: Boolean) = act("new network", ::loadNetworks) { api.createNetwork(name, internal) }
+    fun deleteNetwork(n: Network) = act(n.id, ::loadNetworks) { api.removeNetwork(n.id) }
+
+    /** [discard] deletes the file when the backup didn't finish, so nobody trusts half of one. */
+    fun backupVolume(name: String, open: () -> OutputStream?, discard: () -> Unit) = transfer("Back up $name", "Saved", 0) { progress ->
+        try {
+            (open() ?: throw IOException("Could not write the file")).use { api.backupVolume(name, it, progress) }
+        } catch (e: Exception) {
+            discard()
+            throw IOException("The backup didn't finish, so its file was deleted. ${e.message}")
+        }
+        "The backup is ready. Restore puts it back, here or in another MXD Engine."
+    }
+
+    fun restoreVolume(name: String, size: Long, open: () -> InputStream?) = transfer("Restore $name", "Read", size, ::loadVolumes) { progress ->
+        (open() ?: throw IOException("Could not open the file")).use { api.restoreVolume(name, it, progress) }
+        "$name now holds what was in the backup."
+    }
+
     // ---- Image files ----
 
     fun importImages(name: String, size: Long, open: () -> InputStream?) = transfer("Import $name", "Read", size) { progress ->
@@ -209,7 +318,7 @@ class Model(val engine: Engine, private val asset: (String) -> String = { error(
         "The file is ready. Import adds it to this or another MXD Engine without a download."
     }
 
-    private fun transfer(title: String, verb: String, size: Long, work: ((Long) -> Unit) -> String) {
+    private fun transfer(title: String, verb: String, size: Long, after: suspend () -> Unit = {}, work: ((Long) -> Unit) -> String) {
         val t = Task(title)
         task = t
         t.job = scope.launch {
@@ -227,6 +336,7 @@ class Model(val engine: Engine, private val asset: (String) -> String = { error(
             }
             t.exit = if (result.isSuccess) 0 else 1
             t.output = result.getOrElse { it.message ?: "It stopped unexpectedly" }
+            after()
             refresh()
         }
     }

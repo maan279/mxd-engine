@@ -214,7 +214,7 @@ internal fun NewProject(existing: List<String>, onDismiss: () -> Unit, onCreate:
 }
 
 @Composable
-internal fun Editor(m: Model, name: String, draft: String?, onClose: () -> Unit) {
+internal fun Editor(m: Model, name: String, draft: String?, env: String? = null, onClose: () -> Unit) {
     var text by rememberSaveable(name) { mutableStateOf(draft) }
     LaunchedEffect(name) { if (text == null) text = m.readProject(name) }
     androidx.activity.compose.BackHandler(onBack = onClose)
@@ -225,8 +225,8 @@ internal fun Editor(m: Model, name: String, draft: String?, onClose: () -> Unit)
             label = { Text("compose.yaml") }, textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
         )
         Row(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { m.saveProject(name, text!!, false); onClose() }, Modifier.weight(1f), enabled = text != null) { Text("Save") }
-            Button(onClick = { m.saveProject(name, text!!, true); onClose() }, Modifier.weight(1f), enabled = text != null) { Text("Save and start") }
+            OutlinedButton(onClick = { m.saveProject(name, text!!, false, env); onClose() }, Modifier.weight(1f), enabled = text != null) { Text("Save") }
+            Button(onClick = { m.saveProject(name, text!!, true, env); onClose() }, Modifier.weight(1f), enabled = text != null) { Text("Save and start") }
         }
     }
 }
@@ -400,10 +400,14 @@ private fun EngineScreen(m: Model, state: EngineState) {
     }
     var log by remember { mutableStateOf<String?>(null) }
     var images by rememberSaveable { mutableStateOf(false) }
+    var volumes by rememberSaveable { mutableStateOf(false) }
+    var networks by rememberSaveable { mutableStateOf(false) }
     val on = state is EngineState.Running || state is EngineState.Starting
     fun copy(label: String, text: String) = context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
 
     if (images && state is EngineState.Running) { ImagesScreen(m) { images = false }; return }
+    if (volumes && state is EngineState.Running) { VolumesScreen(m) { volumes = false }; return }
+    if (networks && state is EngineState.Running) { NetworksScreen(m) { networks = false }; return }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
         Title(
@@ -435,6 +439,8 @@ private fun EngineScreen(m: Model, state: EngineState) {
             Muted("${Formatter.formatShortFileSize(context, used)} of ${Formatter.formatShortFileSize(context, state.info.diskTotal)} used", text)
             Spacer(Modifier.height(6.dp))
             Choice(Icons.Outlined.Layers, "Images", "${m.images.size} downloaded. Import, save or delete them") { images = true }
+            Choice(Icons.Outlined.Storage, "Volumes", "What containers saved. Back up, restore or delete it") { volumes = true }
+            Choice(Icons.Outlined.Lan, "Networks", "Which containers can reach each other") { networks = true }
         }
         Column(text) {
             Pick("Storage limit", "${disk.roundToInt()} GB", disk, 8f..256f, 8) { disk = maxOf(it, s.diskGb.toFloat()) }

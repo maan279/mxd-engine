@@ -1,0 +1,92 @@
+{
+ "version": "3",
+ "templates": [
+  {
+   "type": 1,
+   "title": "Vaultwarden",
+   "description": "An <b>unofficial</b> Bitwarden server. Keeps your passwords in one place.",
+   "categories": [
+    "Security"
+   ],
+   "image": "vaultwarden/server:latest",
+   "ports": [
+    "8100:80/tcp"
+   ],
+   "volumes": [
+    {
+     "container": "/data",
+     "bind": "/portainer/Files/vw"
+    },
+    {
+     "container": "/etc/localtime",
+     "bind": "/etc/localtime"
+    }
+   ],
+   "env": [
+    {
+     "name": "ADMIN_TOKEN",
+     "label": "Admin password"
+    },
+    {
+     "name": "bad name"
+    }
+   ]
+  },
+  {
+   "type": 1,
+   "title": "Uptime Kuma",
+   "description": "Watches websites and tells you when one is down.",
+   "categories": [
+    "Monitoring"
+   ],
+   "image": "louislam/uptime-kuma:1",
+   "ports": [
+    "3001/tcp"
+   ],
+   "volumes": [
+    {
+     "container": "/app/data"
+    }
+   ]
+  },
+  {
+   "type": 3,
+   "title": "Activepieces",
+   "description": "Automates work between apps.",
+   "categories": [
+    "Tools"
+   ],
+   "repository": {
+    "url": "https://github.com/xneo1/portainer_templates",
+    "stackfile": "Template/Stack/activepieces.yml"
+   },
+   "env": [
+    {
+     "name": "AP_KEY"
+    }
+   ]
+  },
+  {
+   "type": 1,
+   "title": "Portainer",
+   "image": "portainer/portainer-ce",
+   "volumes": [
+    {
+     "container": "/var/run/docker.sock",
+     "bind": "/var/run/docker.sock"
+    }
+   ]
+  },
+  {
+   "type": 1,
+   "title": "Root thing",
+   "image": "x/y",
+   "privileged": true
+  },
+  {
+   "type": 1,
+   "title": "Bad image",
+   "image": "-v /:/x"
+  }
+ ]
+}

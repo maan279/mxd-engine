@@ -2,6 +2,7 @@ package dev.mxd.engine
 
 import android.app.Application
 import dev.mxd.engine.core.Engine
+import dev.mxd.engine.core.Online
 import dev.mxd.engine.ui.Model
 
 open class App : Application() {
@@ -13,5 +14,5 @@ open class App : Application() {
         engine = Engine(this)
     }
 
-    val model by lazy { Model(engine) { path -> assets.open(path).bufferedReader().use { it.readText() } } }
+    val model by lazy { Model(engine, Online(cacheDir)) { path -> assets.open(path).bufferedReader().use { it.readText() } } }
 }

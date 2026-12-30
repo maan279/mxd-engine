@@ -13,8 +13,16 @@ import java.net.URLEncoder
 
 data class Container(
     val id: String, val name: String, val image: String, val state: String, val status: String, val project: String?,
+    val networks: List<String> = emptyList(),
 ) {
     val running get() = state == "running"
+}
+
+/** [named] is false for the ones Docker makes by itself for a container. */
+data class Volume(val name: String, val size: Long, val named: Boolean, val usedBy: List<String>, val running: Boolean)
+
+data class Network(val id: String, val name: String, val subnet: String?, val internal: Boolean) {
+    val builtIn get() = name in setOf("bridge", "host", "none")
 }
 
 data class Image(val id: String, val tags: List<String>, val size: Long)
@@ -50,6 +58,7 @@ class EngineApi(private val token: String, private val port: Int = PORT) {
         val c = open(method, path, timeout)
         if (body != null) {
             c.doOutput = true
+            if (body.isNotEmpty()) c.setRequestProperty("Content-Type", "application/json")
             c.setFixedLengthStreamingMode(body.size)
             c.outputStream.use { it.write(body) }
         }
@@ -79,6 +88,7 @@ class EngineApi(private val token: String, private val port: Int = PORT) {
             it.getString("Id"), it.getJSONArray("Names").optString(0).removePrefix("/"), it.getString("Image"),
             it.getString("State"), it.getString("Status"),
             it.optJSONObject("Labels")?.optString("com.docker.compose.project")?.ifEmpty { null },
+            it.optJSONObject("NetworkSettings")?.optJSONObject("Networks")?.keys()?.asSequence()?.toList().orEmpty(),
         )
     }
 
@@ -90,6 +100,39 @@ class EngineApi(private val token: String, private val port: Int = PORT) {
     fun containerAction(id: String, action: String) { request("POST", "/containers/$id/$action", ByteArray(0), 60_000) }
     fun removeContainer(id: String) { request("DELETE", "/containers/$id?force=1", timeout = 60_000) }
     fun removeImage(id: String) { request("DELETE", "/images/${enc(id)}", timeout = 120_000) }
+
+    /** Measures every volume, which takes a while when they are big. */
+    fun volumes(): List<Volume> = JSONArray(request("GET", "/_engine/volumes", timeout = 300_000)).objects().map {
+        val users = it.getJSONArray("usedBy")
+        Volume(it.getString("name"), it.getLong("size"), it.getBoolean("named"), List(users.length()) { i -> users.getString(i) }, it.getBoolean("running"))
+    }.sortedWith(compareBy({ !it.named }, { it.name }))
+
+    fun createVolume(name: String) { request("POST", "/volumes/create", JSONObject().put("Name", name).toString().toByteArray()) }
+    fun removeVolume(name: String) { request("DELETE", "/volumes/${enc(name)}", timeout = 120_000) }
+
+    fun backupVolume(name: String, out: java.io.OutputStream, onSaved: (Long) -> Unit) {
+        open("GET", "/_engine/volumes/${enc(name)}/backup", 0).checked().use { copy(it, out, onSaved) }
+    }
+
+    fun restoreVolume(name: String, file: InputStream, onSent: (Long) -> Unit) {
+        val c = open("POST", "/_engine/volumes/${enc(name)}/restore", 0)
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/gzip")
+        c.setChunkedStreamingMode(1 shl 18)
+        // The engine stops reading as soon as it finds a problem. Its answer says more than the broken connection.
+        val sent = runCatching { c.outputStream.use { copy(file, it, onSent) } }
+        runCatching { c.checked().close() }.exceptionOrNull()?.let { e -> throw e }
+        sent.getOrThrow()
+    }
+
+    fun networks(): List<Network> = JSONArray(request("GET", "/networks")).objects().map {
+        Network(it.getString("Id"), it.getString("Name"), it.optJSONObject("IPAM")?.optJSONArray("Config")?.optJSONObject(0)?.optString("Subnet")?.ifEmpty { null }, it.optBoolean("Internal"))
+    }.sortedWith(compareBy({ it.builtIn }, { it.name }))
+
+    fun createNetwork(name: String, internal: Boolean) {
+        request("POST", "/networks/create", JSONObject().put("Name", name).put("Internal", internal).toString().toByteArray())
+    }
+    fun removeNetwork(id: String) { request("DELETE", "/networks/$id") }
 
     fun projects(): List<String> = JSONArray(request("GET", "/_engine/projects")).let { a -> List(a.length()) { a.getString(it) } }
     fun readFile(project: String, path: String = "compose.yaml") = request("GET", "/_engine/projects/$project/file?path=${enc(path)}")

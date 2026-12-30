@@ -119,6 +119,40 @@ class CoreTest {
         }
     }
 
+    @Test fun readsACommunityCatalog() {
+        val apps = Catalog.parse(javaClass.getResource("/templates.json")!!.readText())
+        // Apps that want the phone's devices, Docker itself or full rights are left out.
+        assertEquals(listOf("Activepieces", "Uptime Kuma", "Vaultwarden"), apps.map { it.title })
+        val v = apps.last()
+        assertEquals(listOf(AppPort(80, "tcp", 8100)), v.ports)
+        assertEquals(listOf("/data"), v.folders)
+        val yaml = v.compose(listOf(AppPort(80, "tcp", 18100)), mapOf("ADMIN_TOKEN" to "a\"b: ${'$'}c\nx"))
+        assertTrue(yaml, "- \"18100:80/tcp\"" in yaml)
+        assertTrue(yaml, "\"ADMIN_TOKEN\": \"a\\\"b: ${'$'}${'$'}c\\nx\"" in yaml)
+        assertTrue(yaml, yaml.endsWith("volumes:\n  data:\n"))
+        val stack = apps.first()
+        assertEquals("https://raw.githubusercontent.com/xneo1/portainer_templates/HEAD/Template/Stack/activepieces.yml", stack.stack)
+        assertEquals("AP_KEY='abB=1'\n", stack.env(mapOf("AP_KEY" to "a'b\nB=1")))
+    }
+
+    @Test fun readsPortsAndImages() {
+        assertEquals(AppPort(80, "tcp", 8080), Catalog.port("127.0.0.1:8080:80"))
+        assertEquals(AppPort(53, "udp", 53), Catalog.port("53/udp"))
+        assertNull(Catalog.port("8000-8010:80"))
+        assertEquals(18080, Catalog.freePort(8080, setOf(8080)))
+        assertNotEquals(EngineApi.PORT, Catalog.freePort(EngineApi.PORT, emptySet()))
+        assertFalse(Catalog.isImage("-v /:/x"))
+        val info = ImageInfo.parse("""{"linux/amd64":{"architecture":"amd64"},"linux/arm64":{"architecture":"arm64","config":{"ExposedPorts":{"80/tcp":{}},"Volumes":{"/data":{}}}}}""")
+        assertEquals(ImageInfo(true, listOf(AppPort(80, "tcp", 80)), listOf("/data")), info)
+        assertFalse(ImageInfo.parse("""{"architecture":"amd64","config":{}}""").phoneVersion)
+        assertEquals("vaultwarden/server:latest", Catalog.hub("""{"results":[{"repo_name":"vaultwarden/server","pull_count":389245684},{"repo_name":"-x"}]}""").single().image)
+    }
+
+    @Test fun refusesToolsThatLeaveTheirFolder() {
+        val good = File("src/main/assets/tools/catalog.json").readText()
+        assertThrows(IllegalArgumentException::class.java) { Tool.parse(good.replace("\"check.py\"", "\"../check.py\"")) }
+    }
+
     @Test fun toolSettingsStayOnTheirLine() {
         val t = Tool("a", "A", "", "", "", 0, emptyList(), emptyList(), mapOf("KEY" to "sk-"), mapOf("ASK" to "?"))
         assertEquals("KEY=sk-xx\nASK='abKEY=1'\n", t.env(mapOf("ASK" to " a'b\nKEY=1 ")) { "x".repeat(it / 6) })

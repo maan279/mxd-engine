@@ -54,7 +54,14 @@ class PreviewTest {
         val images = listOf("nginx:alpine" to 62L, "docker.litellm.ai/berriai/litellm:main-stable" to 2480L, "neo4j:2026-community" to 1090L)
             .map { (t, n) -> Image("sha256:$t", listOf(t), n * 1_000_000) }
         m.engine.mutablePorts.value = listOf(PublishedPort(8080, "tcp", "web", true), PublishedPort(80, "tcp", "web", false), PublishedPort(7474, "tcp", "ai-agents-neo4j-1", true))
-        rule.runOnUiThread { m.show(c, images, listOf("ai-agents", "kali", "postgres"), use) }
+        val volumes = listOf(
+            Volume("ai-agents_neo4j", 540_000_000, true, listOf("ai-agents-neo4j-1"), true), Volume("ai-agents_postgres", 71_000_000, true, listOf("ai-agents-postgres-1"), true),
+            Volume("kali_home", 12_000, true, listOf("kali-kali-1"), true), Volume("old_data", 3_400_000, true, emptyList(), false),
+            Volume("11110412378ed4c4671583a8378882cccf8ea06210236a739bc5eb69c05693d2", 327_183, false, emptyList(), false),
+        )
+        val networks = listOf(Network("1", "ai-agents_default", "172.19.0.0/16", false), Network("2", "ai-agents_lab", "172.20.0.0/16", true), Network("3", "bridge", "172.17.0.0/16", false), Network("4", "host", null, false), Network("5", "none", null, false))
+        val apps = Catalog.parse(javaClass.getResource("/templates.json")!!.readText())
+        rule.runOnUiThread { m.show(c, images, listOf("ai-agents", "kali", "postgres"), use); m.showMore(volumes, networks, apps) }
     }
 
     private fun all(kind: String) {
@@ -70,6 +77,9 @@ class PreviewTest {
         rule.onNodeWithText("web").performClick(); shot("$kind-container")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.runOnUiThread { m.tab = Tab.Tools }; shot("$kind-tools")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Vaultwarden")); shot("$kind-store")
+        rule.onNodeWithText("Vaultwarden").performClick(); shot("$kind-app")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
         // Real output of the engine's shell, recorded with a terminal 48 characters wide.
         val t = TerminalSession("mxd") { throw IOException("offline") }
         rule.runOnUiThread { m.terminals += t; m.tab = Tab.Terminal }; rule.waitForIdle(); Thread.sleep(300)
@@ -77,5 +87,9 @@ class PreviewTest {
         rule.runOnUiThread { t.onChange() }; shot("$kind-terminal")
         rule.runOnUiThread { m.tab = Tab.Engine }; shot("$kind-engine")
         rule.onNodeWithText("Images").performScrollTo().performClick(); shot("$kind-images")
+        rule.onNodeWithContentDescription("Close").performClick()
+        rule.onNodeWithText("Volumes").performScrollTo().performClick(); shot("$kind-volumes")
+        rule.onNodeWithContentDescription("Close").performClick()
+        rule.onNodeWithText("Networks").performScrollTo().performClick(); shot("$kind-networks")
     }
 }
