@@ -60,6 +60,7 @@ Other finds: `pip` gives up with a false version conflict when one download fail
 - Not tested by anyone yet: the new screens by hand, the file pickers for backup and restore, community apps and compose files installed from the store, the new key rows, and Update on Kali and the workbench (their terminals get the new look only after that).
 
 - Version 31: Tools lists only what is installed, Browse is its own page, the terminal keeps its text size and has settings, tabs keep their state. Community apps are checked weekly on GitHub: 581 of 942 left after checks and merging. GitHub search from this phone (same steps in Python): "uptime monitor" gave 8 of 30 in 62 s; the app reuses connections, its own speed is not measured yet.
+- Uptime Kuma from its GitHub project, with the app's own clone and install commands: runs, healthy, page opens, removed cleanly. Not tested by hand yet: installing from the Browse page itself.
 - After 31, not on the phone yet: clearer warnings that deleting a project also deletes data in its folder (many GitHub projects save there).
 
 ## Next
