@@ -12,7 +12,8 @@ c=$(docker create --platform linux/arm64 mxd-phone)
 docker export "$c" | docker run --rm -i --platform linux/arm64 -v "$work:/o" -v "$main:/e:ro" --entrypoint sh mxd-system -euc '
   mkdir /tmp/r; tar -x -C /tmp/r; rm -f /o/root.img /o/data.img; mke2fs -q -t ext4 -d /tmp/r /o/root.img 100M
   d=/tmp/d/mxd; mkdir -p $d; cp /e/assets/engine/system.img /o/native.json $d/; cp /e/jniLibs/arm64-v8a/libmxd.so $d/mxd-agent; chmod 755 $d/mxd-agent
-  truncate -s 16G $d/data.img; mke2fs -q -t ext4 -d /tmp/d /o/data.img 12G'
+  truncate -s 16G $d/data.img; mke2fs -q -t ext4 -d /tmp/d /o/data.img 12G
+  chmod 666 /o/root.img /o/data.img # made by root here, opened by an ordinary user below'
 docker rm "$c" >/dev/null
 qemu-system-aarch64 -M virt,gic-version=3 -accel tcg,thread=multi,tb-size=512 -cpu cortex-a76 -smp 4 -m 3072 \
   -nodefaults -display none -no-reboot -kernel "$kernel" \
