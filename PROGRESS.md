@@ -6,7 +6,7 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 - GitHub repository made, signing keys made and stored as repository secrets. The keys are in `~/mxd-engine-keys` on the phone; the owner must back them up.
 - GitHub build passes since `21dd7c1`. Two fixes were needed: a test that started in `/root`, and `hashFiles`, which stops at the `bin/runc` link.
-- The phone runs GitHub's version code 16 (run 52769000949), signed with the release key. It replaced the running engine within 22 s; containers with a restart policy came back by themselves and nothing was lost.
+- The phone runs GitHub's version code 22 (run 52784601632), signed with the release key. It replaced the running engine within 17 s; containers with a restart policy came back by themselves and nothing was lost.
 - GitHub's file storage gives this phone only about 15 to 20 KB/s per connection, and connections drop. `scripts/fetch-artifact.py` uses eight at once and tries pieces again.
 
 ## This phone's kernel (read through root)
@@ -51,11 +51,13 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 | AI agent workbench | Ran on the phone as one project: Agent SDK and CLI, LiteLLM (test model), LangGraph with PostgreSQL, Neo4j and tmux pass. Kali runs, has internet and can't reach the databases by name or address. The first MCP check failed because the check used the old name of a class; fixed, and all 6 checks pass |
 | Container users from 10000 up | Android dropped their traffic. Found through LiteLLM (user 65532). With `users.go` all ten tested user numbers work, and a stress test passes as user 0 and 65532. Repeated on version code 16 |
 | Images that must be process 1 | s6-overlay works: `linuxserver/nginx` starts, serves its page, stops in 4 s with exit code 0 and starts again on the phone. systemd is left out on purpose |
-| Signals between containers | A container's root could end programs of other containers, and `linuxserver/nginx` ended the owner's nginx that way. Now a signal only passes inside the same container: checked on the phone with ordinary and privileged containers. They can still see each other's processes when they run as the same user |
-| New design, live processor and memory use | Written, and the pictures of all screens look right. Not on the phone yet |
+| Signals between containers | A container's root could end programs of other containers, and `linuxserver/nginx` ended the owner's nginx that way. Now a signal only passes inside the same container: checked on the phone with ordinary and privileged containers, also on version code 22. They can still see each other's processes when they run as the same user |
+| New design, live processor and memory use | On the phone since version code 22. The memory numbers match `docker stats`. The owner still has to judge the look |
 
 Other finds: `pip` gives up with a false version conflict when one download fails, so the workbench uses `uv` with retries.
 
 ## Next
 
-Install the redesigned app, check it with the owner, and repeat `engine/tests/run.sh` parts for signals and s6 on it. Then volumes and networks screens with volume backups.
+Read the virtual phone's result of run 52784601632. The owner tries the new design. Then volumes and networks screens with volume backups.
+
+The check "container can't see other processes" fails on the phone while other containers run as the same user. That is a known limit, not a fault of the build.
