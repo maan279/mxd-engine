@@ -372,22 +372,24 @@ private fun ImagesScreen(m: Model) {
         if (uri != null && tag != null) m.exportImage(tag) { context.contentResolver.openOutputStream(uri) }
     }
     LazyColumn(Modifier.fillMaxSize()) {
-    item { Title("Images") {
-        TextButton(onClick = { open.launch(arrayOf("*/*")) }) { Text("Import") } TextButton(onClick = { m.run("Clean up", listOf("docker", "system", "prune", "-f")) }) { Text("Clean up") } } }
-    if (m.loaded && m.images.isEmpty()) item { Muted("Images you run are kept here, so they start faster next time. Import adds one from a file that was made with docker save.", Modifier.padding(20.dp)) }
-    items(m.images, key = { it.id }) { i ->
-        val c = LocalContext.current
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(i.tags.firstOrNull() ?: "Untagged ${i.id.removePrefix("sha256:").take(12)}", maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                Muted(Formatter.formatShortFileSize(c, i.size))
+        item { Title("Images") {
+            TextButton(onClick = { open.launch(arrayOf("*/*")) }) { Text("Import") }
+            TextButton(onClick = { m.run("Clean up", listOf("docker", "system", "prune", "-f")) }) { Text("Clean up") }
+        } }
+        if (m.loaded && m.images.isEmpty()) item { Muted("Images you run are kept here, so they start faster next time. Import adds one from a file that was made with docker save.", Modifier.padding(20.dp)) }
+        items(m.images, key = { it.id }) { i ->
+            val c = LocalContext.current
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(i.tags.firstOrNull() ?: "Untagged ${i.id.removePrefix("sha256:").take(12)}", maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                    Muted(Formatter.formatShortFileSize(c, i.size))
+                }
+                i.tags.firstOrNull()?.let { tag ->
+                    TextButton(onClick = { saving = tag; save.launch(tag.substringAfterLast('/').replace(':', '-') + ".tar") }) { Text("Save") }
+                }
+                IconButton(onClick = { m.removeImage(i) }, enabled = i.id !in m.busy) { Icon(Icons.Outlined.Delete, "Delete ${i.tags.firstOrNull() ?: "image"}") }
             }
-            i.tags.firstOrNull()?.let { tag ->
-                TextButton(onClick = { saving = tag; save.launch(tag.substringAfterLast('/').replace(':', '-') + ".tar") }) { Text("Save") }
-            }
-            IconButton(onClick = { m.removeImage(i) }, enabled = i.id !in m.busy) { Icon(Icons.Outlined.Delete, "Delete ${i.tags.firstOrNull() ?: "image"}") }
         }
-    }
     }
 }
 
