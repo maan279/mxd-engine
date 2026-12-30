@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", "catalog/**", "scripts/check-catalog.py", ".github/workflows/catalog.yml"]
   pull_request:
   workflow_dispatch:
 
