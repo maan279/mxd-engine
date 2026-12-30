@@ -6,7 +6,7 @@ Read this with `CLAUDE.md`. Only things tested on the real phone count as workin
 
 - GitHub repository made, signing keys made and stored as repository secrets. The keys are in `~/mxd-engine-keys` on the phone; the owner must back them up.
 - GitHub build passes since `21dd7c1`. Two fixes were needed: a test that started in `/root`, and `hashFiles`, which stops at the `bin/runc` link.
-- The phone runs GitHub's version code 31 (run 52807799226, engine `8c42f80e3c5d`, the same as in 27), signed with the release key. The update kept every container running: only the app was replaced.
+- The phone runs GitHub's version code 34 (run 52816685985, engine `b80923c05271`), signed with the release key. The new engine was up after 11 s, contents identical. That run's full Docker checks passed.
 - GitHub's file storage gives this phone only about 15 to 20 KB/s per connection, and connections drop. `scripts/fetch-artifact.py` uses eight at once and tries pieces again.
 
 ## This phone's kernel (read through root)
@@ -63,7 +63,9 @@ Other finds: `pip` gives up with a false version conflict when one download fail
 - Uptime Kuma from its GitHub project, with the app's own clone and install commands: runs, healthy, page opens, removed cleanly. Not tested by hand yet: installing from the Browse page itself.
 - After 31, not on the phone yet: clearer warnings that deleting a project also deletes data in its folder (many GitHub projects save there).
 
-- Settings editor written, not on the phone yet: `.env` as a form (secrets hidden, settings the compose file asks for are listed), every other text file up to 256 KB, "Set it up first" for GitHub projects. Compose 5.8.1 on the phone reads the quoting that `EnvFile` writes back as the same text. Agent tests pass, including links that lead out of a project.
+- Settings editor (34): `.env` as a form (secrets hidden, settings the compose file asks for are listed), every other text file up to 256 KB, "Set it up first" for GitHub projects. Compose 5.8.1 on the phone reads the quoting that `EnvFile` writes back as the same text. Agent tests pass, including links that lead out of a project. On the phone, through the engine's file API: a missing required setting is reported, a password with `$`, `#` and a space arrives unchanged, a mounted file changes without a restart, a broken compose file leaves the containers running, links out of the project and binary files are refused. The editor's screens and "Set it up first" are not tested by hand yet.
+- After 34, not on the phone and not tested there: Delete also works when the compose file has a mistake.
+- The folder `mxdcheck-ed` on the phone is left from a test. The owner can delete it in the app.
 
 ## Next
 

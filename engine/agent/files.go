@@ -188,6 +188,8 @@ func failFile(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		fail(w, 404, err)
+	case strings.Contains(err.Error(), "escapes from parent"):
+		fail(w, 400, errors.New("This is a link to a file outside the project, so it stays closed"))
 	default:
 		fail(w, 400, err)
 	}

@@ -215,7 +215,15 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
 
     /** Stops the project's containers first, so nothing is left running without its file. */
     fun deleteProject(name: String) = run(
-        "Delete $name", listOf("docker", "compose", "--progress", "plain", "down", "--remove-orphans"), name,
+        "Delete $name",
+        // Compose can't clean up when its file has a mistake. The containers and networks are then found by their label.
+        listOf(
+            "sh", "-c",
+            "if docker compose config -q; then exec docker compose --progress plain down --remove-orphans; fi; l=label=com.docker.compose.project=$" + "1; " +
+                "c=$" + "(docker ps -aq --filter \"$" + "l\"); [ -z \"$" + "c\" ] || docker rm -f $" + "c || exit 1; n=$" + "(docker network ls -q --filter \"$" + "l\"); [ -z \"$" + "n\" ] || docker network rm $" + "n",
+            "sh", name,
+        ),
+        name,
         after = { code -> if (code == 0) { act(name) { api.deleteProject(name) }; forget(name) } },
     )
 
