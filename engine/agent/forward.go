@@ -199,16 +199,13 @@ func runForwarder(pid int, c Config, configFile, portsFile, dnsFile string) erro
 	go serveTCP(api, dialAPI)
 	client := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{
 		DialContext: func(context.Context, string, string) (net.Conn, error) { return dialAPI() }}}
-	last, dns := "", ""
+	go followDNS(configFile, dnsFile)
+	last := ""
 	for ; ; time.Sleep(2 * time.Second) {
 		if now, err := loadConfig(configFile); err == nil {
-			c.Share, c.DNS = now.Share, now.DNS
+			c.Share = now.Share
 		}
 		f.share(c.Share)
-		if d := resolvConf(c.DNS); d != dns {
-			dns = d
-			os.WriteFile(dnsFile, []byte(d), 0o644)
-		}
 		req, _ := http.NewRequest("GET", "http://engine/_engine/ports", nil)
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 		r, err := client.Do(req)

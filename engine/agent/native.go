@@ -35,7 +35,13 @@ func nativeMain(args []string) int {
 	dir := args[1]
 	switch args[0] {
 	case "check":
-		json.NewEncoder(os.Stdout).Encode(checkPhone())
+		c := checkPhone()
+		for _, s := range androidDNS() {
+			if dnsCandidates([]string{s}, nil)[0] == s && dnsAnswers(s) {
+				c.NameServers++
+			}
+		}
+		json.NewEncoder(os.Stdout).Encode(c)
 		return 0
 	case "stop":
 		stopNative()
@@ -70,11 +76,12 @@ func nativeMain(args []string) int {
 
 // Check is what the app shows when it decides whether this phone can run containers directly.
 type Check struct {
-	Root     bool     `json:"root"`
-	Missing  []string `json:"missing"` // without these, native mode can't work
-	Masked   []string `json:"masked"`  // worked around
-	Kernel   string   `json:"kernel"`
-	Suitable bool     `json:"suitable"`
+	Root        bool     `json:"root"`
+	Missing     []string `json:"missing"` // without these, native mode can't work
+	Masked      []string `json:"masked"`  // worked around
+	Kernel      string   `json:"kernel"`
+	Suitable    bool     `json:"suitable"`
+	NameServers int      `json:"nameServers"` // of the phone's current network, that answer
 }
 
 func checkPhone() Check {

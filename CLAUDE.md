@@ -65,7 +65,8 @@ App (Kotlin, Compose)
 | `app/.../ui/` | Screens, and a small terminal emulator written for this app |
 | `engine/agent/native.go` | The phone side: checks, mounts, namespaces, start and stop |
 | `engine/agent/holder.go` | Follows the app: stop, killed app, taking hold again |
-| `engine/agent/forward.go` | Published ports, DNS and sharing changes while running |
+| `engine/agent/forward.go` | Published ports and sharing changes while running |
+| `engine/agent/dns.go` | Follows the phone's network and passes on its name server |
 | `engine/agent/runc.go` | **The masking layer for containers** |
 | `engine/agent/filter.go` | Drops limits Android keeps for itself from Docker API calls |
 | `engine/agent/server.go` | `/_engine/...` is ours, everything else goes to the Docker API |
@@ -107,7 +108,7 @@ While the engine runs: a control group `/sys/fs/cgroup/mxd`, two loop devices, o
 - **System image separate from the data disk.** App updates replace the system. Containers, `/root` and `/data` survive. Packages the user added are reinstalled in the background.
 - **The engine outlives a killed app, but never runs unseen.** The owner decided this on 2026-12-30, because Infinix kills the app when it is swiped away. The app writes `stop` on its line to the engine when the user stops it. If the line just breaks, the engine keeps the containers running and starts the app's service again, which takes hold through `native attach`. It stops cleanly after a force-stop, a removal, Android's own Stop button, 30 seconds without the app, or the sixth loss in 5 minutes. A folder that doesn't belong to an app, as in the virtual phone, stops at once. See `engine/agent/holder.go`.
 - **The API needs a 256-bit token.** Any app can reach `127.0.0.1`, and Docker access here is root access. The Docker API is never shared on the network, only published ports are.
-- **DNS comes from Android** and follows network changes. The app writes it to `native.json`, and the forwarder passes it to `slirp4netns`.
+- **DNS comes from Android** and follows network changes. The root side asks Android itself (`engine/agent/dns.go`), tries the servers and gives the first that answers to `slirp4netns`. It can't be left to the app: Infinix freezes it in the background although its foreground service runs. Never let the engine depend on the app being awake. The servers the app writes to `native.json` are only for the start and as a fallback.
 - **License GPL-3.0.** Don't copy code from Podroid: it is listed as GPL-2.0.
 
 - **One name in dockerd is changed** on kernels without PID namespaces, at the first start (`engine/agent/dockerd.go`). Docker's builder looks at `/proc/N/ns/pid` and refuses to start without it. The copy looks at another file of the same kind. Everything else is Docker's official build. If a new Docker version drops that lookup, the official file is used as it is.
@@ -149,6 +150,8 @@ The Android Gradle Plugin here is 9.5.3 and needs Gradle 9, not the 8.7 that Mas
 To build a full APK on the phone, run `tools/get-engine.sh` first. It downloads the engine that GitHub built.
 
 `gh workflow run build.yml` also runs all Docker checks in the virtual phone. Do that after changing anything in `engine/`. The first run builds the test kernel and is slow.
+
+For a quick test of a change in `engine/agent` that only concerns the phone side, skip the download: build it with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '-s -w'`, replace `lib/arm64-v8a/libmxd.so` in the last APK, then `zipalign -p 4` and sign it with the release key. The copy inside `system.img` stays the old one, so install a GitHub build afterwards.
 
 ## Debugging on the phone
 
