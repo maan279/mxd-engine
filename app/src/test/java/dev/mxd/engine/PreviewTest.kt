@@ -64,7 +64,8 @@ class PreviewTest {
         rule.runOnUiThread { m.show(emptyList(), emptyList(), emptyList(), emptyMap()) }; shot("$kind-empty")
         fill(); shot("$kind-home")
         rule.onNodeWithText("AI agent workbench").performClick(); shot("$kind-home-open")
-        rule.onNodeWithText("web").performScrollTo().performClick(); shot("$kind-container")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("web"))
+        rule.onNodeWithText("web").performClick(); shot("$kind-container")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.runOnUiThread { m.tab = Tab.Tools }; shot("$kind-tools")
         rule.runOnUiThread { m.tab = Tab.Engine }; shot("$kind-engine")

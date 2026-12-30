@@ -88,6 +88,7 @@ internal fun HomeScreen(m: Model, state: EngineState.Running) {
 }
 
 /** The phone's memory as one bar: a section for each project, then the phone's own use, then what is free. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LoadBar(m: Model, groups: List<Group>, hues: Map<String, Int>, state: EngineState.Running) {
     val total = state.info.memTotal.coerceAtLeast(1)
@@ -106,9 +107,10 @@ private fun LoadBar(m: Model, groups: List<Group>, hues: Map<String, Int>, state
             Part(other.toFloat() / total, MaterialTheme.colorScheme.surfaceContainerHighest)
             Spacer(Modifier.weight((free.toFloat() / total).coerceAtLeast(0.01f)))
         }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("${size(ours)} in containers", style = MaterialTheme.typography.labelMedium)
-            Muted("${size(free)} free")
+        FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("${size(ours)} in containers", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.labelMedium)
+            Text("${size(other)} rest of the phone", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${size(free)} free", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -146,7 +148,7 @@ private fun GroupRow(
         ) {
             Box(Modifier.size(12.dp, 36.dp).clip(RoundedCornerShape(4.dp)).background(if (g.running > 0) color else MaterialTheme.colorScheme.surfaceContainerHighest))
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text(m.toolName(g.key) ?: g.key, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(m.toolName(g.key) ?: g.key, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Muted(
                     when {
                         single != null -> single.status
@@ -176,8 +178,10 @@ private fun ContainerLine(m: Model, project: String, c: Container, color: Color,
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(start = 14.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(if (c.running) color else MaterialTheme.colorScheme.outline))
         // Compose names containers project-service-1; the project is already the heading.
-        Text(c.name.removePrefix("$project-").removeSuffix("-1"), Modifier.weight(1f).padding(horizontal = 16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-        ports.firstOrNull { it.container == c.name && it.proto == "tcp" }?.let { Muted(":${it.port}", Modifier.padding(end = 14.dp)) }
+        Column(Modifier.weight(1f).padding(start = 16.dp, end = 8.dp)) {
+            Text(c.name.removePrefix("$project-").removeSuffix("-1"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            ports.firstOrNull { it.container == c.name && it.proto == "tcp" }?.let { Muted("Port ${it.port}") }
+        }
         if (use != null) {
             Text(cpuText(use.cpu), Modifier.width(48.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End)
             Text(size(use.memory), Modifier.width(76.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End)

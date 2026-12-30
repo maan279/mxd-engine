@@ -73,7 +73,7 @@ private fun ToolRow(m: Model, t: Tool, color: Color?) {
             )
             if (color == null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${t.size} storage, ${t.memory} memory", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-                Button(onClick = { install = true }) { Text("Install") }
+                FilledTonalButton(onClick = { install = true }) { Text("Install") }
             } else Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (mine.isEmpty()) Button(onClick = { m.continueInstall(t) }) { Text("Continue installing") }
                 else if (running == 0) Button(onClick = { m.compose(t.id, "Start", "up", "-d") }) { Text("Start") }

@@ -94,7 +94,7 @@ fun MainScreen(m: Model) {
 
 @Composable
 internal fun Title(text: String, action: @Composable RowScope.() -> Unit = {}) =
-    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 12.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
         action()
     }
