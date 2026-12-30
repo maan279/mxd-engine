@@ -1,0 +1,106 @@
+[
+  {
+    "id": "ai-agents",
+    "name": "AI agent workbench",
+    "summary": "Python with the Claude Agent SDK, LangGraph and MCP, a LiteLLM model router, PostgreSQL, Neo4j, tmux and a separate Kali Linux.",
+    "size": "5 GB",
+    "memory": "2 GB",
+    "port": 7474,
+    "secrets": {
+      "POSTGRES_PASSWORD": "",
+      "NEO4J_PASSWORD": "",
+      "LITELLM_KEY": "sk-"
+    },
+    "asks": {
+      "ANTHROPIC_API_KEY": "Anthropic API key (optional)"
+    },
+    "shell": [
+      "agent",
+      "tmux",
+      "attach",
+      "-t",
+      "main"
+    ],
+    "files": [
+      "compose.yaml",
+      "Dockerfile",
+      "check.py"
+    ]
+  },
+  {
+    "id": "kali",
+    "name": "Kali Linux",
+    "summary": "A Kali shell with nmap, git and Python. Install more with apt. Only test systems that are yours or that you may test.",
+    "size": "1 GB",
+    "memory": "50 MB",
+    "port": 0,
+    "secrets": {},
+    "asks": {},
+    "shell": [
+      "kali",
+      "tmux",
+      "attach",
+      "-t",
+      "main"
+    ],
+    "files": [
+      "compose.yaml",
+      "Dockerfile"
+    ]
+  },
+  {
+    "id": "postgres",
+    "name": "PostgreSQL",
+    "summary": "A database, with Adminer to look into it from the browser. Server: db, user: postgres.",
+    "size": "650 MB",
+    "memory": "100 MB",
+    "port": 8081,
+    "secrets": {
+      "POSTGRES_PASSWORD": ""
+    },
+    "asks": {},
+    "shell": [
+      "db",
+      "psql",
+      "-U",
+      "postgres"
+    ],
+    "files": [
+      "compose.yaml"
+    ]
+  },
+  {
+    "id": "neo4j",
+    "name": "Neo4j",
+    "summary": "A graph database with its own page in the browser. User: neo4j.",
+    "size": "1.1 GB",
+    "memory": "900 MB",
+    "port": 7474,
+    "secrets": {
+      "NEO4J_PASSWORD": ""
+    },
+    "asks": {},
+    "shell": [],
+    "files": [
+      "compose.yaml"
+    ]
+  },
+  {
+    "id": "litellm",
+    "name": "LiteLLM",
+    "summary": "One address for many AI models, with its own key. Works without a paid key through a test model.",
+    "size": "2.5 GB",
+    "memory": "900 MB",
+    "port": 4000,
+    "secrets": {
+      "LITELLM_KEY": "sk-"
+    },
+    "asks": {
+      "ANTHROPIC_API_KEY": "Anthropic API key (optional)"
+    },
+    "shell": [],
+    "files": [
+      "compose.yaml"
+    ]
+  }
+]

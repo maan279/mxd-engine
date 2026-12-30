@@ -1,0 +1,25 @@
+# PostgreSQL, and Adminer to look into it from the browser.
+# In Adminer choose PostgreSQL, server "db", user "postgres" and the password from .env.
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    ports:
+      - "5432:5432"
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 5s
+      retries: 24
+    restart: unless-stopped
+  adminer:
+    image: adminer
+    ports:
+      - "8081:8080"
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+volumes:
+  data:

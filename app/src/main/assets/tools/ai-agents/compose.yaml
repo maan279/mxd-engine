@@ -1,0 +1,103 @@
+# An AI agent workbench: agents in Python, a model router, two databases and a Kali Linux shell.
+# Needs a .env file with POSTGRES_PASSWORD, NEO4J_PASSWORD (8 characters or more) and LITELLM_KEY.
+# Every port is open on this phone only, unless you turn on sharing in the app.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 5s
+      retries: 24
+    restart: unless-stopped
+
+  neo4j:
+    image: neo4j:2026-community
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set it in .env}
+      # Sized for a phone. Raise these if you have memory to spare.
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 128m
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7474 >/dev/null"]
+      interval: 5s
+      retries: 36
+    restart: unless-stopped
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    command: ["--config", "/etc/litellm.yaml", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_KEY:?set it in .env}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    configs:
+      - source: litellm
+        target: /etc/litellm.yaml
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:4000/health/liveliness')"]
+      interval: 10s
+      retries: 30
+    restart: unless-stopped
+
+  agent:
+    build: .
+    environment:
+      POSTGRES_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      NEO4J_URL: bolt://neo4j:7687
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD}
+      LITELLM_URL: http://litellm:4000/v1
+      LITELLM_KEY: ${LITELLM_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - work:/work
+    depends_on:
+      postgres: { condition: service_healthy }
+      neo4j: { condition: service_healthy }
+      litellm: { condition: service_healthy }
+    restart: unless-stopped
+
+  kali:
+    image: kalilinux/kali-rolling
+    command: ["sleep", "infinity"]
+    init: true
+    volumes:
+      - kali:/root
+    networks: [tools]
+    restart: unless-stopped
+
+# Kali can reach the internet, but not the databases.
+networks:
+  default:
+  tools:
+
+volumes:
+  postgres:
+  neo4j:
+  work:
+  kali:
+
+configs:
+  litellm:
+    content: |
+      model_list:
+        - model_name: claude
+          litellm_params:
+            model: anthropic/claude-sonnet-5-6
+            api_key: os.environ/ANTHROPIC_API_KEY
+        # Answers without a key, to try things out.
+        - model_name: test
+          litellm_params:
+            model: openai/test
+            api_key: none
+            mock_response: "hello from the test model"

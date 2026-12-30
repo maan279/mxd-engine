@@ -74,4 +74,38 @@ class CoreTest {
         assertEquals("Documents/My files", phoneFolderName("/mnt/user/0/emulated/0/Documents/My files"))
         assertEquals("1A2B-3C4D/Music", phoneFolderName("/mnt/user/0/1A2B-3C4D/Music"))
     }
+
+    @Test fun everyToolIsComplete() {
+        val dir = File("src/main/assets/tools")
+        val tools = Tool.parse(File(dir, "catalog.json").readText())
+        assertEquals(tools.size, tools.map { it.id }.toSet().size)
+        assertEquals(tools.map { it.id }.toSet(), dir.listFiles()!!.filter { it.isDirectory }.map { it.name }.toSet())
+        for (t in tools) {
+            assertEquals(t.id, RunInput.projectName(t.id))
+            assertEquals(t.id, t.files.toSet(), File(dir, t.id).list()!!.toSet())
+            val compose = File(dir, "${t.id}/compose.yaml").readText()
+            // Every password the project insists on is made, and nothing is made or asked for in vain.
+            val needed = Regex("""\$\{(\w+):\?""").findAll(compose).map { it.groupValues[1] }.toSet()
+            assertEquals(t.id, needed, t.secrets.keys)
+            t.asks.keys.forEach { assertTrue("${t.id} $it", "\${$it" in compose) }
+            if (t.port > 0) assertTrue(t.id, "\"${t.port}:" in compose)
+            if (t.shell.isNotEmpty()) assertTrue(t.id, "\n  ${t.shell[0]}:\n" in compose)
+        }
+    }
+
+    @Test fun toolSettingsStayOnTheirLine() {
+        val t = Tool("a", "A", "", "", "", 0, emptyList(), emptyList(), mapOf("KEY" to "sk-"), mapOf("ASK" to "?"))
+        assertEquals("KEY=sk-xx\nASK='abKEY=1'\n", t.env(mapOf("ASK" to " a'b\nKEY=1 ")) { "x".repeat(it / 6) })
+        assertEquals(24, Tool.randomHex(12).length)
+    }
+
+    @Test fun imageFileAnswers() {
+        val r = LoadResult()
+        r.line("""{"stream":"Loaded image: nginx:alpine\n"}""")
+        r.line("not json")
+        assertEquals(listOf("nginx:alpine"), r.loaded)
+        assertNull(r.error)
+        r.line("""{"errorDetail":{"message":"bad"},"error":"bad"}""")
+        assertEquals("bad", r.error)
+    }
 }

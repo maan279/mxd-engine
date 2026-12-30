@@ -1,0 +1,22 @@
+# Neo4j, a graph database. Sign in as "neo4j" with the password from .env.
+services:
+  neo4j:
+    image: neo4j:2026-community
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set it in .env}
+      # Sized for a phone. Raise these if you have memory to spare.
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 128m
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7474 >/dev/null"]
+      interval: 5s
+      retries: 36
+    restart: unless-stopped
+volumes:
+  neo4j:

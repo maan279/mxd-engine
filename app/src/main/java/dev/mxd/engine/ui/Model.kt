@@ -8,6 +8,7 @@ import dev.mxd.engine.core.Container
 import dev.mxd.engine.core.Engine
 import dev.mxd.engine.core.Image
 import dev.mxd.engine.core.RunInput
+import dev.mxd.engine.core.Tool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,6 +16,9 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 
 /** A command whose output is shown while it runs. */
 class Task(val title: String) {
@@ -24,7 +28,7 @@ class Task(val title: String) {
 }
 
 /** What the screens show. Lives as long as the app, so long downloads survive rotation. */
-class Model(val engine: Engine) {
+class Model(val engine: Engine, private val asset: (String) -> String = { error("no tools") }) {
     private val scope: CoroutineScope = MainScope()
     private val api get() = engine.api
     var containers by mutableStateOf<List<Container>>(emptyList()); private set
@@ -118,6 +122,67 @@ class Model(val engine: Engine) {
         "Delete $name", listOf("docker", "compose", "--progress", "plain", "down", "--remove-orphans"), name,
         after = { code -> if (code == 0) act(name) { api.deleteProject(name) } },
     )
+
+    // ---- Tools ----
+
+    val tools: List<Tool> by lazy { Tool.parse(asset("tools/catalog.json")) }
+
+    fun installTool(t: Tool, answers: Map<String, String>) = run("Install ${t.name}", listOf("sh", "/usr/lib/mxd/tool-install", t.id), before = {
+        t.files.forEach { api.writeFile(t.id, asset("tools/${t.id}/$it"), it) }
+        api.writeFile(t.id, t.env(answers), ".env")
+    })
+
+    /** Shows an installation that is still going on, or takes up one that failed. */
+    fun continueInstall(t: Tool) = run("Install ${t.name}", listOf("sh", "/usr/lib/mxd/tool-install", t.id))
+
+    fun toolShell(t: Tool) = openTerminal(t.name, listOf("docker", "compose", "--project-directory", "/data/projects/${t.id}", "exec") + t.shell)
+
+    suspend fun toolSettings(t: Tool): String =
+        withContext(Dispatchers.IO) { runCatching { api.readFile(t.id, ".env") }.getOrElse { it.message ?: "Could not read them" } }
+
+    fun removeTool(t: Tool, data: Boolean) = run(
+        "Remove ${t.name}",
+        listOf("docker", "compose", "--progress", "plain", "down", "--remove-orphans", "--rmi", "all") + if (data) listOf("--volumes") else emptyList(),
+        t.id, after = { code -> if (code == 0) act(t.id) { api.deleteProject(t.id) } },
+    )
+
+    // ---- Image files ----
+
+    fun importImages(name: String, size: Long, open: () -> InputStream?) = transfer("Import $name", "Read", size) { progress ->
+        val added = (open() ?: throw IOException("Could not open the file")).use { f ->
+            runCatching { api.loadImages(f, progress) }.getOrElse {
+                throw IOException("Could not import it: ${it.message}\nOnly files made with docker save, or with Save here, can be imported.")
+            }
+        }
+        if (added.isEmpty()) "No image was found in the file" else "Added:\n" + added.joinToString("\n")
+    }
+
+    fun exportImage(tag: String, open: () -> OutputStream?) = transfer("Save $tag", "Saved", 0) { progress ->
+        (open() ?: throw IOException("Could not write the file")).use { api.saveImage(tag, it, progress) }
+        "The file is ready. Import adds it to this or another MXD Engine without a download."
+    }
+
+    private fun transfer(title: String, verb: String, size: Long, work: ((Long) -> Unit) -> String) {
+        val t = Task(title)
+        task = t
+        t.job = scope.launch {
+            var shown = 0L
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    work { n ->
+                        val now = System.currentTimeMillis()
+                        if (now - shown > 500) {
+                            shown = now
+                            scope.launch { if (t.exit == null) t.output = "$verb ${n shr 20} MB" + if (size > 0) " of ${size shr 20} MB" else "" }
+                        }
+                    }
+                }
+            }
+            t.exit = if (result.isSuccess) 0 else 1
+            t.output = result.getOrElse { it.message ?: "It stopped unexpectedly" }
+            refresh()
+        }
+    }
 
     fun logs(c: Container) = openTerminal("${c.name} log", listOf("docker", "logs", "-f", "--tail", "300", c.id))
     fun shell(c: Container) = openTerminal(c.name, listOf("docker", "exec", "-it", c.id, "sh", "-c", "command -v bash >/dev/null && exec bash; exec sh"))

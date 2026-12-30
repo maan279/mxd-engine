@@ -1,0 +1,11 @@
+# A Kali Linux shell. Files in /root are kept. Add tools with: apt update && apt install NAME
+# Only test systems that are yours or that you have permission to test.
+services:
+  kali:
+    build: .
+    init: true
+    volumes:
+      - home:/root
+    restart: unless-stopped
+volumes:
+  home:

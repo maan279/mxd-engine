@@ -62,6 +62,9 @@ App (Kotlin, Compose)
 | `app/.../core/EngineFiles.kt` | Unpacks `system.img`, grows `data.img`, writes `native.json` |
 | `app/.../core/EngineApi.kt` | HTTP client, streamed commands, terminal connection |
 | `app/.../core/RunInput.kt` | Turns an image name, pasted command or link into an action |
+| `app/src/main/assets/tools/` | The tools of the store: `catalog.json` and one folder of project files for each |
+| `app/.../core/Tools.kt`, `ui/Store.kt` | The store: installs a tool as a project, makes its passwords |
+| `engine/rootfs/usr/lib/mxd/tool-install` | Downloads and starts a tool inside the engine, with retries. Goes on without the app |
 | `app/.../ui/` | Screens, and a small terminal emulator written for this app |
 | `engine/agent/native.go` | The phone side: checks, mounts, namespaces, start and stop |
 | `engine/agent/holder.go` | Follows the app: stop, killed app, taking hold again |
@@ -111,6 +114,7 @@ While the engine runs: a control group `/sys/fs/cgroup/mxd`, two loop devices, o
 - **The API needs a 256-bit token.** Any app can reach `127.0.0.1`, and Docker access here is root access. The Docker API is never shared on the network, only published ports are.
 - **DNS comes from Android** and follows network changes. The root side asks Android itself (`engine/agent/dns.go`), tries the servers and gives the first that answers to `slirp4netns`. It can't be left to the app: Infinix freezes it in the background although its foreground service runs. Never let the engine depend on the app being awake. The servers the app writes to `native.json` are only for the start and as a fallback.
 - **The phone folder goes through a small FUSE file system** (`engine/agent/share.go`), on by choice and read only by default. Android's storage refuses every user except root and its own, so a plain mount would fail for most containers. It works on Android's storage view (`/mnt/user/...`), not on `/data/media`: there, other apps kept seeing deleted files and could be locked out. The owner agreed to this on 2026-12-30. To test it for real, see `TestShareForReal`.
+- **Tools are not part of the app.** The app only carries their project files; images are downloaded, or imported from a file made with `docker save`. The owner decided on 2026-12-30 that the engine itself stays inside the APK (about 121 MB). Only list a tool after it ran on a real phone, and give the measured size and memory.
 - **License GPL-3.0.** Don't copy code from Podroid: it is listed as GPL-2.0.
 
 - **One name in dockerd is changed** on kernels without PID namespaces, at the first start (`engine/agent/dockerd.go`). Docker's builder looks at `/proc/N/ns/pid` and refuses to start without it. The copy looks at another file of the same kind. Everything else is Docker's official build. If a new Docker version drops that lookup, the official file is used as it is.
@@ -197,7 +201,7 @@ bash scripts/debug.sh
 - Make images that insist on being process 1 work, or tell the user why they don't when one is started.
 - Show live CPU and memory for each container.
 - Volumes and networks screens, and backup and restore of volumes to phone storage.
-- A larger set of one-tap apps, kept as compose files in this repository.
+- More tools for the store. n8n, Uptime Kuma and Gitea are still simple templates under New project.
 - Several files per project, and `.env` editing.
 - An optional memory limit for the whole engine, so heavy containers can't push other apps out.
 - Update Docker without a new APK, falling back to the old version if the new one doesn't start.

@@ -93,14 +93,14 @@ fun MainScreen(m: Model) {
 }
 
 @Composable
-private fun Title(text: String, action: @Composable RowScope.() -> Unit = {}) =
+internal fun Title(text: String, action: @Composable RowScope.() -> Unit = {}) =
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         action()
     }
 
 @Composable
-private fun Muted(text: String, modifier: Modifier = Modifier) =
+internal fun Muted(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 
 @Composable
@@ -215,7 +215,7 @@ private fun ContainerBlock(m: Model, c: Container, open: Boolean, ports: List<Pu
     if (confirm) Confirm("Delete ${c.name}?", "The container and anything saved only inside it are deleted. Volumes are kept.", "Delete", { confirm = false }) { m.removeContainer(c) }
 }
 
-private fun openPort(context: Context, port: Int) {
+internal fun openPort(context: Context, port: Int) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$port")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
@@ -245,11 +245,19 @@ private fun ProjectsScreen(m: Model) {
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
+    var store by rememberSaveable { mutableStateOf(false) }
+    if (store) { StoreScreen(m) { store = false }; return }
     val name = editing
     if (name != null) { Editor(m, name, draft) { editing = null; draft = null }; return }
     LazyColumn(Modifier.fillMaxSize()) {
-        item { Title("Projects") { Button(onClick = { creating = true }) { Text("New project") } } }
-        if (m.projects.isEmpty()) item { Muted("A project is a compose file and its containers. Create one, or paste a link on the Containers tab.", Modifier.padding(20.dp)) }
+        item {
+            Title("Projects") {
+                OutlinedButton(onClick = { creating = true }) { Text("New") }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { store = true }) { Text("Tools") }
+            }
+        }
+        if (m.projects.isEmpty()) item { Muted("A project is a compose file and its containers. Install one from Tools, create your own, or paste a link on the Containers tab.", Modifier.padding(20.dp)) }
         items(m.projects) { p ->
             val mine = m.containers.filter { it.project == p }
             var delete by remember { mutableStateOf(false) }
@@ -350,9 +358,23 @@ private fun TaskDialog(t: Task, onDismiss: () -> Unit) {
 // ---- Images ----
 
 @Composable
-private fun ImagesScreen(m: Model) = LazyColumn(Modifier.fillMaxSize()) {
-    item { Title("Images") { TextButton(onClick = { m.run("Clean up", listOf("docker", "system", "prune", "-f")) }) { Text("Clean up unused") } } }
-    if (m.loaded && m.images.isEmpty()) item { Muted("Images you run are kept here, so they start faster next time.", Modifier.padding(20.dp)) }
+private fun ImagesScreen(m: Model) {
+    val context = LocalContext.current
+    var saving by remember { mutableStateOf<String?>(null) }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val (name, size) = fileInfo(context, uri)
+            m.importImages(name, size) { context.contentResolver.openInputStream(uri) }
+        }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-tar")) { uri ->
+        val tag = saving
+        if (uri != null && tag != null) m.exportImage(tag) { context.contentResolver.openOutputStream(uri) }
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+    item { Title("Images") {
+        TextButton(onClick = { open.launch(arrayOf("*/*")) }) { Text("Import") } TextButton(onClick = { m.run("Clean up", listOf("docker", "system", "prune", "-f")) }) { Text("Clean up") } } }
+    if (m.loaded && m.images.isEmpty()) item { Muted("Images you run are kept here, so they start faster next time. Import adds one from a file that was made with docker save.", Modifier.padding(20.dp)) }
     items(m.images, key = { it.id }) { i ->
         val c = LocalContext.current
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -360,8 +382,12 @@ private fun ImagesScreen(m: Model) = LazyColumn(Modifier.fillMaxSize()) {
                 Text(i.tags.firstOrNull() ?: "Untagged ${i.id.removePrefix("sha256:").take(12)}", maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 Muted(Formatter.formatShortFileSize(c, i.size))
             }
+            i.tags.firstOrNull()?.let { tag ->
+                TextButton(onClick = { saving = tag; save.launch(tag.substringAfterLast('/').replace(':', '-') + ".tar") }) { Text("Save") }
+            }
             IconButton(onClick = { m.removeImage(i) }, enabled = i.id !in m.busy) { Icon(Icons.Outlined.Delete, "Delete ${i.tags.firstOrNull() ?: "image"}") }
         }
+    }
     }
 }
 
@@ -525,7 +551,7 @@ private fun Pick(label: String, value: String, v: Float, range: ClosedFloatingPo
 }
 
 @Composable
-private fun Toggle(label: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+internal fun Toggle(label: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(label); if (detail.isNotEmpty()) Muted(detail) }

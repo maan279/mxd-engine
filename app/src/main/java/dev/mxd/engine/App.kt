@@ -13,5 +13,5 @@ open class App : Application() {
         engine = Engine(this)
     }
 
-    val model by lazy { Model(engine) }
+    val model by lazy { Model(engine) { path -> assets.open(path).bufferedReader().use { it.readText() } } }
 }

@@ -1,0 +1,45 @@
+#!/bin/sh
+# tool-install PROJECT: downloads, builds and starts a project, and shows how it goes.
+# The work runs on its own, so it goes on when the app is closed or frozen by Android.
+# Calling this again while it runs only shows the output again.
+dir=/data/projects/$1
+cd "$dir" || exit 1
+
+working() { [ -e .install.pid ] && grep -q tool-install "/proc/$(cat .install.pid)/cmdline" 2>/dev/null; }
+
+# Phones lose their connection often. What was downloaded is kept between tries.
+again() {
+  n=1
+  until "$@"; do
+    [ $n -ge 6 ] && return 1
+    n=$((n + 1))
+    echo "That didn't work. Trying again ($n of 6)"
+    sleep 5
+  done
+}
+
+if [ "$2" = work ]; then
+  trap 'echo $? > .install.exit' EXIT
+  docker compose config -q || exit 1
+  # Images that are already here, for example from a file, are not downloaded again.
+  again docker compose --progress plain pull --policy missing --ignore-buildable || { echo "The download failed. Check the connection, then try again."; exit 1; }
+  for i in $(docker compose config --images); do
+    docker image inspect "$i" >/dev/null 2>&1 || { again docker compose --progress plain build || exit 1; break; }
+  done
+  docker compose --progress plain up -d
+  exit
+fi
+
+if ! working; then
+  rm -f .install.exit
+  : > .install.log
+  setsid sh "$0" "$1" work > .install.log 2>&1 < /dev/null &
+  echo $! > .install.pid
+  sleep 1
+fi
+tail -n +1 -f .install.log &
+t=$!
+trap 'kill $t 2>/dev/null' EXIT
+while [ ! -e .install.exit ] && working; do sleep 1; done
+sleep 1
+exit "$(cat .install.exit 2>/dev/null || echo 1)"

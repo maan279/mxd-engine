@@ -88,6 +88,36 @@ class EngineApi(private val token: String, private val port: Int = PORT) {
     }
     fun deleteProject(project: String) { request("DELETE", "/_engine/projects/$project") }
 
+    /** Hands an image file, as docker save makes it, to Docker. Returns what was added. */
+    fun loadImages(file: InputStream, onSent: (Long) -> Unit): List<String> {
+        val c = open("POST", "/images/load?quiet=1", 0)
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/x-tar")
+        c.setChunkedStreamingMode(1 shl 18)
+        c.outputStream.use { copy(file, it, onSent) }
+        val r = LoadResult()
+        c.checked().bufferedReader().useLines { lines -> lines.forEach(r::line) }
+        r.error?.let { throw IOException(it) }
+        return r.loaded
+    }
+
+    fun saveImage(tag: String, out: java.io.OutputStream, onSaved: (Long) -> Unit) {
+        open("GET", "/images/get?names=${enc(tag)}", 0).checked().use { copy(it, out, onSaved) }
+    }
+
+    private fun copy(from: InputStream, to: java.io.OutputStream, onBytes: (Long) -> Unit) {
+        val buf = ByteArray(1 shl 18)
+        var total = 0L
+        while (true) {
+            val n = from.read(buf)
+            if (n < 0) break
+            to.write(buf, 0, n)
+            total += n
+            onBytes(total)
+        }
+        to.flush()
+    }
+
     /** Runs a command in the engine, passing output on as it arrives. Returns the exit code. */
     fun run(argv: List<String>, project: String? = null, onOutput: (String) -> Unit): Int {
         val c = open("POST", "/_engine/run", 0)
