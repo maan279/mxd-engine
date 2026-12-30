@@ -63,4 +63,15 @@ class CoreTest {
         assertEquals("The engine stopped: last", EngineService.stopReason("a\nlast\n\n", 1))
         assertEquals("The engine stopped (code 7)", EngineService.stopReason("", 7))
     }
+
+    @Test fun pickedFolderBecomesAPath() {
+        val a = "com.android.externalstorage.documents"
+        assertEquals("/mnt/user/0/emulated/0/Documents/My files", phonePath(a, "primary:Documents/My files", 0))
+        assertEquals("/mnt/user/10/emulated/10/MXD", phonePath(a, "primary:MXD", 10))
+        assertEquals("/mnt/user/0/1A2B-3C4D/Music", phonePath(a, "1A2B-3C4D:Music", 0))
+        assertNull(phonePath(a, "primary:a/../..", 0))
+        assertNull(phonePath("com.google.android.apps.docs.storage", "primary:MXD", 0))
+        assertEquals("Documents/My files", phoneFolderName("/mnt/user/0/emulated/0/Documents/My files"))
+        assertEquals("1A2B-3C4D/Music", phoneFolderName("/mnt/user/0/1A2B-3C4D/Music"))
+    }
 }

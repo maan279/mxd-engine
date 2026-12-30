@@ -34,9 +34,10 @@ type Config struct {
 	CA       string            `json:"ca,omitempty"`
 
 	// Native mode only.
-	Forward       string `json:"forward,omitempty"`       // where the phone side offers the API
-	Share         bool   `json:"share,omitempty"`         // open published ports to the network
-	StopWithStdin bool   `json:"stopWithStdin,omitempty"` // follow the app: see holder.go
+	Forward       string      `json:"forward,omitempty"`       // where the phone side offers the API
+	Share         bool        `json:"share,omitempty"`         // open published ports to the network
+	Phone         PhoneFolder `json:"phone"`                   // the phone folder containers may use: see share.go
+	StopWithStdin bool        `json:"stopWithStdin,omitempty"` // follow the app: see holder.go
 }
 
 func loadConfig(path string) (Config, error) {

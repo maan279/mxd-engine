@@ -41,6 +41,7 @@ class EngineFiles(private val context: Context, private val dir: File) {
         val text = JSONObject()
             .put("token", settings.token).put("dns", JSONArray(settings.dnsServers()))
             .put("share", settings.shareOnNetwork).put("forward", "127.0.0.1:${EngineApi.PORT}")
+            .put("phone", JSONObject().put("path", settings.phoneFolder ?: "").put("readOnly", settings.phoneReadOnly))
             .put("stopWithStdin", true).toString()
         val file = File(dir, "native.json")
         if (file.exists() && file.readText() == text) return

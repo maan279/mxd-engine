@@ -2,6 +2,7 @@ package dev.mxd.engine.core
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.Process
 import java.security.SecureRandom
 
 /** What the user can change, plus the private token that guards the engine. */
@@ -22,6 +23,15 @@ class Settings(private val context: Context) {
         get() = prefs.getBoolean("boot", false)
         set(v) = prefs.edit().putBoolean("boot", v).apply()
 
+    /** The one phone folder that containers can use as /phone. Null when sharing is off. */
+    var phoneFolder: String?
+        get() = prefs.getString("phoneFolder", null)
+        set(v) = prefs.edit().putString("phoneFolder", v).apply()
+
+    var phoneReadOnly: Boolean
+        get() = prefs.getBoolean("phoneReadOnly", true)
+        set(v) = prefs.edit().putBoolean("phoneReadOnly", v).apply()
+
     val token: String
         get() = prefs.getString("token", null) ?: ByteArray(32)
             .also { SecureRandom().nextBytes(it) }
@@ -36,3 +46,24 @@ class Settings(private val context: Context) {
         return v4.ifEmpty { listOf("1.1.1.1") }.take(3)
     }
 }
+
+/**
+ * Turns what Android's folder picker returns, such as "primary:Documents/MXD", into the folder's
+ * place in the phone's storage. Null for places that are not a real folder, such as a cloud drive.
+ */
+fun phonePath(authority: String?, documentId: String, user: Int = Process.myUid() / 100_000): String? {
+    if (authority != "com.android.externalstorage.documents") return null
+    val volume = documentId.substringBefore(':', "")
+    val path = documentId.substringAfter(':').trim('/')
+    val base = when {
+        volume == "primary" -> "/mnt/user/$user/emulated/$user"
+        volume == "home" -> "/mnt/user/$user/emulated/$user/Documents"
+        Regex("[0-9A-F]{4}-[0-9A-F]{4}").matches(volume) -> "/mnt/user/$user/$volume"
+        else -> return null
+    }
+    if (path.split('/').any { it == ".." || it == "." }) return null
+    return if (path.isEmpty()) base else "$base/$path"
+}
+
+/** The folder as people know it, without Android's internal prefix. */
+fun phoneFolderName(path: String) = path.replace(Regex("^/mnt/user/[0-9]+/(emulated/[0-9]+)?/?"), "").ifEmpty { "All of the phone's storage" }

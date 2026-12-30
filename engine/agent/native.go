@@ -191,7 +191,9 @@ func startNative(dir string) (err error) {
 	}
 	os.WriteFile("/proc/self/oom_score_adj", []byte("-600"), 0)
 
-	if err := unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, ""); err != nil {
+	// Nothing we mount reaches the phone. What the phone mounts reaches us, so the shared folder
+	// survives a restart of Android's storage.
+	if err := unix.Mount("", "/", "", unix.MS_REC|unix.MS_SLAVE, ""); err != nil {
 		return err
 	}
 	root := filepath.Join(dir, "mnt")
@@ -234,6 +236,14 @@ func startNative(dir string) (err error) {
 	}
 	portsFile := engineRoot + "/data/.native/ports.json"
 	os.Remove(portsFile)
+
+	// Before the engine's system starts, because it takes a copy of the mounts.
+	if phone, err := startPhoneShare(filepath.Join(dir, "phone"), phoneMount(engineRoot)); err != nil {
+		log.Printf("phone folder: not available: %v", err)
+	} else {
+		phone.apply(cfg.Phone)
+		go phone.follow(filepath.Join(dir, "native.json"))
+	}
 
 	// The engine's system gets its own network, name and view of control groups.
 	cg, err := os.Open(phoneCgroup + "/system")

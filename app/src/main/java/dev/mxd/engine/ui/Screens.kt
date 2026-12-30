@@ -7,8 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
+import android.provider.DocumentsContract
 import android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
 import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -411,6 +414,18 @@ private fun EngineScreen(m: Model, state: EngineState) {
     var disk by remember { mutableFloatStateOf(s.diskGb.toFloat()) }
     var lan by remember { mutableStateOf(s.shareOnNetwork) }
     var boot by remember { mutableStateOf(s.startOnBoot) }
+    var folder by remember { mutableStateOf(s.phoneFolder) }
+    var readOnly by remember { mutableStateOf(s.phoneReadOnly) }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val path = phonePath(uri.authority, DocumentsContract.getTreeDocumentId(uri))
+        if (path == null) m.message = "Pick a folder in the phone's own storage or on its SD card"
+        else {
+            // A new folder always starts read only.
+            if (path != folder) { readOnly = true; s.phoneReadOnly = true }
+            folder = path; s.phoneFolder = path
+        }
+    }
     var log by remember { mutableStateOf<String?>(null) }
     val on = state is EngineState.Running || state is EngineState.Starting
     fun copy(label: String, text: String) = context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
@@ -438,6 +453,25 @@ private fun EngineScreen(m: Model, state: EngineState) {
             Pick("Storage limit", "${disk.roundToInt()} GB", disk, 8f..256f, 8) { disk = maxOf(it, s.diskGb.toFloat()) }
             if (disk.roundToInt() > s.diskGb) TextButton(onClick = { s.diskGb = disk.roundToInt(); m.message = "Storage limit saved" }) { Text("Raise limit to ${disk.roundToInt()} GB") }
             Muted("Storage only takes the space containers really use. The limit can be raised but not lowered." + if (on) " Changes apply after a restart of the engine." else "")
+
+            Section("Phone folder")
+            val shared = folder
+            if (shared == null) {
+                Muted("Containers can't see your phone's files. Pick one folder to let them use it as /phone.")
+                TextButton(onClick = { pickFolder.launch(null) }) { Text("Pick a folder") }
+            } else {
+                Text(phoneFolderName(shared))
+                Muted("Containers find it at /phone. For example: docker run -v /phone:/data nginx")
+                Toggle(
+                    "Read only",
+                    if (readOnly) "Containers can open the files, but not change them." else "Containers can change and delete the files in this folder for good.",
+                    readOnly,
+                ) { readOnly = it; s.phoneReadOnly = it }
+                Row {
+                    TextButton(onClick = { pickFolder.launch(null) }) { Text("Pick another") }
+                    TextButton(onClick = { folder = null; s.phoneFolder = null; readOnly = true; s.phoneReadOnly = true }) { Text("Stop sharing") }
+                }
+            }
 
             Section("Access")
             Toggle("Share ports on this network", "Other devices on your Wi-Fi can open your containers' ports. Anyone on that network can, so use it at home.", lan) { lan = it; s.shareOnNetwork = it }

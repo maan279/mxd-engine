@@ -67,6 +67,7 @@ App (Kotlin, Compose)
 | `engine/agent/holder.go` | Follows the app: stop, killed app, taking hold again |
 | `engine/agent/forward.go` | Published ports and sharing changes while running |
 | `engine/agent/dns.go` | Follows the phone's network and passes on its name server |
+| `engine/agent/share.go` | Shows the one phone folder the owner picked to containers, as `/phone` |
 | `engine/agent/runc.go` | **The masking layer for containers** |
 | `engine/agent/filter.go` | Drops limits Android keeps for itself from Docker API calls |
 | `engine/agent/server.go` | `/_engine/...` is ours, everything else goes to the Docker API |
@@ -109,6 +110,7 @@ While the engine runs: a control group `/sys/fs/cgroup/mxd`, two loop devices, o
 - **The engine outlives a killed app, but never runs unseen.** The owner decided this on 2026-12-30, because Infinix kills the app when it is swiped away. The app writes `stop` on its line to the engine when the user stops it. If the line just breaks, the engine keeps the containers running and starts the app's service again, which takes hold through `native attach`. It stops cleanly after a force-stop, a removal, Android's own Stop button, 30 seconds without the app, or the sixth loss in 5 minutes. A folder that doesn't belong to an app, as in the virtual phone, stops at once. See `engine/agent/holder.go`.
 - **The API needs a 256-bit token.** Any app can reach `127.0.0.1`, and Docker access here is root access. The Docker API is never shared on the network, only published ports are.
 - **DNS comes from Android** and follows network changes. The root side asks Android itself (`engine/agent/dns.go`), tries the servers and gives the first that answers to `slirp4netns`. It can't be left to the app: Infinix freezes it in the background although its foreground service runs. Never let the engine depend on the app being awake. The servers the app writes to `native.json` are only for the start and as a fallback.
+- **The phone folder goes through a small FUSE file system** (`engine/agent/share.go`), on by choice and read only by default. Android's storage refuses every user except root and its own, so a plain mount would fail for most containers. It works on Android's storage view (`/mnt/user/...`), not on `/data/media`: there, other apps kept seeing deleted files and could be locked out. The owner agreed to this on 2026-12-30. To test it for real, see `TestShareForReal`.
 - **License GPL-3.0.** Don't copy code from Podroid: it is listed as GPL-2.0.
 
 - **One name in dockerd is changed** on kernels without PID namespaces, at the first start (`engine/agent/dockerd.go`). Docker's builder looks at `/proc/N/ns/pid` and refuses to start without it. The copy looks at another file of the same kind. Everything else is Docker's official build. If a new Docker version drops that lookup, the official file is used as it is.
