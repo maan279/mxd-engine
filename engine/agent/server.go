@@ -263,7 +263,7 @@ func (s *server) pty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
-	io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: berth-pty\r\n\r\n")
+	io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: mxd-pty\r\n\r\n")
 	go func() {
 		io.Copy(conn, f)
 		conn.Close()

@@ -3,3 +3,8 @@ engine/build/
 build/
 .gradle/
 local.properties
+app/src/main/assets/engine/
+app/src/main/jniLibs/
+app/src/main/qemu-packages.txt
+*.jks
+.idea/

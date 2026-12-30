@@ -1,4 +1,4 @@
-module berth/agent
+module mxd/agent
 
 go 1.24
 

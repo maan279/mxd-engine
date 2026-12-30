@@ -1,6 +1,6 @@
 #!/bin/sh
 # After a system update, put back the packages the user had added.
-. /run/berth/env
+. /run/mxd/env
 [ -f /data/world.restore ] || exit 0
 for i in 1 2 3 4 5; do
   if apk add --no-cache $(cat /data/world.restore) >> /data/log/packages.log 2>&1; then

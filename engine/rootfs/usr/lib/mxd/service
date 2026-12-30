@@ -2,7 +2,7 @@
 # Runs one service with its log on the data disk, one old copy kept.
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root
 name=$1; shift
-. /run/berth/env
+. /run/mxd/env
 log=/data/log/$name.log
 [ "$(stat -c %s "$log" 2>/dev/null || echo 0)" -gt 4000000 ] && mv "$log" "$log.1"
 echo "--- start $(date -u +%FT%TZ)" >> "$log"

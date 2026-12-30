@@ -1,0 +1,166 @@
+package dev.mxd.engine.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.Closeable
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
+import java.net.URLEncoder
+
+data class Container(
+    val id: String, val name: String, val image: String, val state: String, val status: String, val project: String?,
+) {
+    val running get() = state == "running"
+}
+
+data class Image(val id: String, val tags: List<String>, val size: Long)
+
+data class EngineStatus(
+    val ready: Boolean, val docker: String, val compose: String,
+    val diskFree: Long, val diskTotal: Long, val memAvailable: Long, val memTotal: Long, val uptime: Int,
+)
+
+/** Talks to the agent in the VM, which passes everything outside /_engine/ to Docker. */
+class EngineApi(private val token: String, private val port: Int = QemuCommand.API_PORT) {
+    private fun open(method: String, path: String, readTimeout: Int = 30_000): HttpURLConnection =
+        (URL("http://127.0.0.1:$port$path").openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 3_000
+            this.readTimeout = readTimeout
+            setRequestProperty("Authorization", "Bearer $token")
+        }
+
+    private fun HttpURLConnection.checked(): InputStream {
+        if (responseCode < 400) return inputStream
+        val body = errorStream?.bufferedReader()?.readText().orEmpty()
+        throw IOException(runCatching { JSONObject(body).getString("message") }.getOrDefault("The engine answered $responseCode"))
+    }
+
+    fun request(method: String, path: String, body: ByteArray? = null, timeout: Int = 30_000): String {
+        val c = open(method, path, timeout)
+        if (body != null) {
+            c.doOutput = true
+            c.setFixedLengthStreamingMode(body.size)
+            c.outputStream.use { it.write(body) }
+        }
+        return c.checked().bufferedReader().use { it.readText() }
+    }
+
+    fun status(): EngineStatus = JSONObject(request("GET", "/_engine/status", timeout = 40_000)).run {
+        EngineStatus(
+            optBoolean("ready"), optString("docker"), optString("compose"),
+            optLong("diskFree"), optLong("diskTotal"), optLong("memAvailable"), optLong("memTotal"), optInt("uptime"),
+        )
+    }
+
+    fun ports(): List<PublishedPort> = JSONArray(request("GET", "/_engine/ports")).objects().map {
+        PublishedPort(it.getInt("port"), it.getString("proto"), it.getString("name"))
+    }
+
+    fun containers(): List<Container> = JSONArray(request("GET", "/containers/json?all=1")).objects().map {
+        Container(
+            it.getString("Id"), it.getJSONArray("Names").optString(0).removePrefix("/"), it.getString("Image"),
+            it.getString("State"), it.getString("Status"),
+            it.optJSONObject("Labels")?.optString("com.docker.compose.project")?.ifEmpty { null },
+        )
+    }
+
+    fun images(): List<Image> = JSONArray(request("GET", "/images/json")).objects().map {
+        val tags = it.optJSONArray("RepoTags")
+        Image(it.getString("Id"), (0 until (tags?.length() ?: 0)).map { i -> tags!!.getString(i) }, it.getLong("Size"))
+    }
+
+    fun containerAction(id: String, action: String) { request("POST", "/containers/$id/$action", ByteArray(0), 60_000) }
+    fun removeContainer(id: String) { request("DELETE", "/containers/$id?force=1", timeout = 60_000) }
+    fun removeImage(id: String) { request("DELETE", "/images/${enc(id)}", timeout = 120_000) }
+
+    fun projects(): List<String> = JSONArray(request("GET", "/_engine/projects")).let { a -> List(a.length()) { a.getString(it) } }
+    fun readFile(project: String, path: String = "compose.yaml") = request("GET", "/_engine/projects/$project/file?path=${enc(path)}")
+    fun writeFile(project: String, text: String, path: String = "compose.yaml") {
+        request("PUT", "/_engine/projects/$project/file?path=${enc(path)}", text.toByteArray())
+    }
+    fun deleteProject(project: String) { request("DELETE", "/_engine/projects/$project") }
+    fun powerOff() { request("POST", "/_engine/poweroff", ByteArray(0)) }
+
+    /** Runs a command in the VM, passing output on as it arrives. Returns the exit code. */
+    fun run(argv: List<String>, project: String? = null, onOutput: (String) -> Unit): Int {
+        val c = open("POST", "/_engine/run", 0)
+        c.doOutput = true
+        val body = JSONObject().put("argv", JSONArray(argv)).put("project", project ?: "")
+        c.outputStream.use { it.write(body.toString().toByteArray()) }
+        val parser = RunOutput(onOutput)
+        c.checked().reader().use { r ->
+            val buf = CharArray(4096)
+            while (true) {
+                val n = r.read(buf)
+                if (n < 0) break
+                parser.accept(String(buf, 0, n))
+            }
+        }
+        return parser.exitCode ?: throw IOException("The connection to the engine was lost")
+    }
+
+    fun terminal(argv: List<String> = emptyList()) = TerminalLink(port, token, argv)
+
+    private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
+
+    companion object {
+        fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+    }
+}
+
+/** Splits the engine's "\u0000exit N" line from the text before it, wherever the chunks break. */
+class RunOutput(private val onOutput: (String) -> Unit) {
+    private val end = StringBuilder()
+    private var ending = false
+
+    fun accept(chunk: String) {
+        if (ending) { end.append(chunk); return }
+        val i = chunk.indexOf('\u0000')
+        if (i < 0) { onOutput(chunk); return }
+        if (i > 0) onOutput(chunk.substring(0, i))
+        ending = true
+        end.append(chunk, i + 1, chunk.length)
+    }
+
+    val exitCode: Int? get() = end.toString().trim().removePrefix("exit ").toIntOrNull()
+}
+
+/** A live terminal in the VM: small frames out, raw bytes in. */
+class TerminalLink(port: Int, token: String, argv: List<String>) : Closeable {
+    private val socket = Socket()
+    val input: InputStream
+
+    init {
+        socket.connect(InetSocketAddress("127.0.0.1", port), 3_000)
+        socket.tcpNoDelay = true
+        val query = argv.joinToString("&") { "arg=" + EngineApi.enc(it) }
+        socket.getOutputStream().write(
+            "GET /_engine/pty?$query HTTP/1.1\r\nHost: engine\r\nAuthorization: Bearer $token\r\nConnection: Upgrade\r\nUpgrade: mxd-pty\r\n\r\n".toByteArray()
+        )
+        input = socket.getInputStream()
+        val head = StringBuilder()
+        while (!head.endsWith("\r\n\r\n")) {
+            val b = input.read()
+            if (b < 0) throw IOException("The engine closed the terminal")
+            head.append(b.toChar())
+        }
+        if (!head.startsWith("HTTP/1.1 101")) { socket.close(); throw IOException("The engine refused the terminal") }
+    }
+
+    fun send(data: ByteArray) = data.asList().chunked(32_000).forEach { frame(0, it.toByteArray()) }
+
+    fun resize(cols: Int, rows: Int) =
+        frame(1, byteArrayOf((cols shr 8).toByte(), cols.toByte(), (rows shr 8).toByte(), rows.toByte()))
+
+    @Synchronized
+    private fun frame(kind: Int, p: ByteArray) {
+        socket.getOutputStream().write(byteArrayOf(kind.toByte(), (p.size shr 8).toByte(), p.size.toByte()) + p)
+    }
+
+    override fun close() = socket.close()
+}

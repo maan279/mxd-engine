@@ -45,7 +45,7 @@ func diagnose(out string) *fix {
 }
 
 func installCommand(name string, w io.Writer) error {
-	c := exec.Command("/usr/lib/berth/install-tool", name)
+	c := exec.Command("/usr/lib/mxd/install-tool", name)
 	c.Stdout, c.Stderr = w, w
 	return c.Run()
 }
@@ -88,10 +88,10 @@ func runWithFixes(run runner, install func(string, io.Writer) error, out io.Writ
 			return code
 		}
 		tried[f.note] = true
-		io.WriteString(out, "\n[berth] "+f.note+"\n")
+		io.WriteString(out, "\n[mxd] "+f.note+"\n")
 		if f.pkg != "" {
 			if err := install(f.pkg, out); err != nil {
-				io.WriteString(out, "[berth] No package provides "+f.pkg+".\n")
+				io.WriteString(out, "[mxd] No package provides "+f.pkg+".\n")
 				return code
 			}
 		}

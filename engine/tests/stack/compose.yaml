@@ -1,5 +1,5 @@
 # One stack that touches the Compose features people rely on.
-name: berthtest
+name: mxdtest
 services:
   db:
     image: redis:8-alpine
@@ -20,7 +20,7 @@ services:
   web:
     build:
       context: .
-      args: {WHO: berth}
+      args: {WHO: mxd}
     depends_on:
       init: {condition: service_completed_successfully}
     networks: [front, back]

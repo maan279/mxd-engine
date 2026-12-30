@@ -16,11 +16,11 @@ for p in $(cat /sys/fs/cgroup/cgroup.procs); do echo "$p" > /sys/fs/cgroup/init/
 sed 's/ / +/g; s/^/+/' /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control
 
 # The app writes its settings to a raw disk; keep them readable by root only.
-mkdir -p -m 700 /run/berth
-( umask 077; tr -d '\0' < /dev/vdc > /run/berth/config.json )
-cfg() { jq -r "$1 // empty" /run/berth/config.json; }
+mkdir -p -m 700 /run/mxd
+( umask 077; tr -d '\0' < /dev/vdc > /run/mxd/config.json )
+cfg() { jq -r "$1 // empty" /run/mxd/config.json; }
 
-hostname berth; echo "127.0.0.1 localhost berth" > /etc/hosts; echo "::1 localhost" >> /etc/hosts
+hostname mxd; echo "127.0.0.1 localhost mxd" > /etc/hosts; echo "::1 localhost" >> /etc/hosts
 ip link set lo up
 ip link set eth0 up
 ip addr add 10.0.2.15/24 dev eth0
@@ -32,19 +32,18 @@ sysctl -qw net.ipv4.ip_forward=1 vm.overcommit_memory=1 vm.max_map_count=262144 
   fs.inotify.max_user_instances=1024 fs.inotify.max_user_watches=524288
 
 # Optional network settings: a proxy and an extra certificate authority.
-: > /run/berth/env
-cfg '.env // {} | to_entries[] | "export \(.key)=\(.value|@sh)"' >> /run/berth/env
+: > /run/mxd/env
+cfg '.env // {} | to_entries[] | "export \(.key)=\(.value|@sh)"' >> /run/mxd/env
 if [ -n "$(cfg .ca)" ]; then
-  cfg .ca > /usr/local/share/ca-certificates/berth-extra.crt
+  cfg .ca > /usr/local/share/ca-certificates/mxd-extra.crt
   update-ca-certificates >/dev/null 2>&1
 fi
 
-# Lets containers built for PCs and 32-bit ARM run here. F keeps the emulator open and P
-# passes the original program name,
-# so it works inside any container.
-reg() { echo ":$1:M:0:$2:$3:/usr/lib/berth/emulators/$1:POCF" > /proc/sys/fs/binfmt_misc/register; }
+# Lets containers built for PCs and 32-bit ARM run here. F keeps the emulator open,
+# so it works inside any container. P passes the program's own name, which these builds expect.
+reg() { echo ":$1:M:0:$2:$3:/usr/lib/mxd/emulators/$1:POCF" > /proc/sys/fs/binfmt_misc/register; }
 reg qemu-x86_64 '\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00' '\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff'
 reg qemu-i386 '\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x03\x00' '\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff'
 reg qemu-arm '\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x28\x00' '\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff'
 mkdir -p /data/log /data/projects
-echo "berth: system up" > /dev/console
+echo "mxd: system up" > /dev/console

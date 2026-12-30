@@ -1,4 +1,4 @@
-// berth-agent is the only process inside the engine VM that the Android app talks to.
+// mxd-agent is the only process inside the engine VM that the Android app talks to.
 //
 // Everything outside /_engine/ is proxied to the Docker API, so any Docker client
 // works against it as long as it sends the bearer token.
@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	configPath = "/run/berth/config.json"
+	configPath = "/run/mxd/config.json"
 	dockerSock = "/var/run/docker.sock"
 )
 
