@@ -1,0 +1,3 @@
+#!/bin/sh
+rm -f /var/run/docker.pid
+exec dockerd -H unix:///var/run/docker.sock --data-root /data/docker --shutdown-timeout 20

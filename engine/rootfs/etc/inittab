@@ -1,0 +1,5 @@
+::sysinit:/usr/lib/berth/setup
+::respawn:/usr/lib/berth/service agent /usr/lib/berth/berth-agent
+::respawn:/usr/lib/berth/service dockerd /usr/lib/berth/dockerd-run
+::once:/usr/lib/berth/after-boot
+::shutdown:/usr/lib/berth/stop

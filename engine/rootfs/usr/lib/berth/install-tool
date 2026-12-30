@@ -1,0 +1,4 @@
+#!/bin/sh
+# Installs the package that provides a command, e.g. "install-tool htop".
+. /run/berth/env 2>/dev/null
+apk add --no-cache "cmd:$1"

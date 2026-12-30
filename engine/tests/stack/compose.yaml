@@ -1,0 +1,50 @@
+# One stack that touches the Compose features people rely on.
+name: berthtest
+services:
+  db:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [dbdata:/data]
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 10s
+      retries: 20
+  init:
+    image: redis:8-alpine
+    command: ["redis-cli", "-h", "db", "set", "greeting", "hello from compose"]
+    networks: [back]
+    depends_on:
+      db: {condition: service_healthy}
+  web:
+    build:
+      context: .
+      args: {WHO: berth}
+    depends_on:
+      init: {condition: service_completed_successfully}
+    networks: [front, back]
+    ports: ["8088:80", "5353:53/udp"]
+    environment: {MODE: "${MODE:-test}"}
+    secrets: [key]
+    configs:
+      - source: page
+        target: /www/config.txt
+    mem_limit: 64m
+    cpus: 0.5
+    pids_limit: 50
+    restart: unless-stopped
+  extra:
+    image: redis:8-alpine
+    profiles: [extra]
+    command: ["echo", "profile ran"]
+volumes:
+  dbdata:
+networks:
+  front:
+  back:
+    internal: true
+secrets:
+  key: {file: ./key.txt}
+configs:
+  page: {content: "config ok"}
