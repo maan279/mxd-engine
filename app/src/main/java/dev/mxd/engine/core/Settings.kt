@@ -32,6 +32,33 @@ class Settings(private val context: Context) {
         get() = prefs.getBoolean("phoneReadOnly", true)
         set(v) = prefs.edit().putBoolean("phoneReadOnly", v).apply()
 
+    /** Text size of the terminal. Pinching changes it too. */
+    var terminalSize: Float
+        get() = prefs.getFloat("terminalSize", 8f)
+        set(v) = prefs.edit().putFloat("terminalSize", v).apply()
+
+    /** "bar", "block" or "underline". */
+    var terminalCursor: String
+        get() = prefs.getString("terminalCursor", null) ?: "bar"
+        set(v) = prefs.edit().putString("terminalCursor", v).apply()
+
+    var terminalBlink: Boolean
+        get() = prefs.getBoolean("terminalBlink", true)
+        set(v) = prefs.edit().putBoolean("terminalBlink", v).apply()
+
+    var terminalKeys: Boolean
+        get() = prefs.getBoolean("terminalKeys", true)
+        set(v) = prefs.edit().putBoolean("terminalKeys", v).apply()
+
+    var terminalAwake: Boolean
+        get() = prefs.getBoolean("terminalAwake", false)
+        set(v) = prefs.edit().putBoolean("terminalAwake", v).apply()
+
+    /** Projects that came from the store, with the names people know them by. */
+    var storeApps: Map<String, String>
+        get() = (prefs.getString("storeApps", null) ?: "").lines().filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+        set(v) = prefs.edit().putString("storeApps", v.entries.joinToString("\n") { "${it.key}\t${it.value.replace(Regex("[\\t\\n]"), " ")}" }).apply()
+
     /** Links to the lists of apps that the store shows below the tested tools. */
     var catalogs: List<String>
         get() = (prefs.getString("catalogs", null) ?: Catalog.COMMUNITY).lines().filter { it.isNotBlank() }

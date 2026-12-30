@@ -7,7 +7,7 @@ Android phones leave out kernel features that Docker expects, so Docker normally
 - **Official Docker at the phone's own speed.** Engine, Buildx and Compose are Docker's own builds, with one file name in dockerd changed on kernels that need it. There is no virtual machine.
 - **Paste and run.** An image name, a `docker run` command, or a link to a compose file.
 - **Fetches what is missing.** Images for PCs run through CPU emulation, and typing a tool the engine doesn't have installs it.
-- **A store that grows by itself.** Tools tested on a phone, about 900 apps from community catalogs, and Docker Hub search. The community apps are not tested here.
+- **Finds what your phone can run.** Tools tested on a phone, community apps, GitHub projects with a compose file, and Docker Hub images. What is only made for PCs, or wants rights the engine doesn't give, is left out.
 - **Backups.** Save a volume to the phone and restore it later.
 - **Keeps the phone's network as it is.** The engine has its own network, so Docker never touches Android's firewall or routing.
 - **Published ports open on the phone**, and on your Wi-Fi if you allow it.
@@ -24,7 +24,7 @@ Needs root (Magisk, KernelSU or APatch), a 64-bit ARM phone with Android 12 or l
 
 ## What it connects to
 
-When you open Tools, the app reads the tool list and the community catalog from GitHub, at most once a day. What you type in the search field is sent to Docker Hub. The catalogs can be changed or removed in Tools. Everything else goes only where your containers go.
+When you open Browse, the app reads the tool list and the app list from GitHub, at most once a day. What you type in the search field is sent to GitHub and Docker Hub, and the servers that hold the found images are asked which processors they support. The app list can be changed there. Everything else goes only where your containers go.
 
 ## Build
 

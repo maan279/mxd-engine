@@ -17,6 +17,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import dev.mxd.engine.R
+import dev.mxd.engine.core.Settings
 import dev.mxd.engine.core.TerminalLink
 import java.util.concurrent.Executors
 
@@ -55,6 +56,7 @@ class TerminalSession(val title: String, private val open: () -> TerminalLink) {
     private fun print(s: String) = synchronized(emulator) { emulator.write(s.toByteArray()) }
     fun send(s: String) { if (!closed) io.execute { runCatching { link?.send(s.toByteArray()) } } }
     fun resize(cols: Int, rows: Int) {
+        if (size == cols to rows) return
         synchronized(emulator) { emulator.resize(cols, rows); size = cols to rows }
         io.execute { runCatching { link?.resize(cols, rows) } }
     }
@@ -62,9 +64,9 @@ class TerminalSession(val title: String, private val open: () -> TerminalLink) {
 }
 
 @SuppressLint("ViewConstructor")
-class TerminalView(context: Context, private val session: TerminalSession) : View(context) {
+class TerminalView(context: Context, private val session: TerminalSession, private val settings: Settings) : View(context) {
     private val density = resources.displayMetrics.density
-    private var textDp = 13f
+    private var textDp = settings.terminalSize
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = resources.getFont(R.font.jetbrains_mono_nerd); textSize = textDp * density }
     private var cw = 1f
     private var chh = 1f
@@ -81,6 +83,7 @@ class TerminalView(context: Context, private val session: TerminalSession) : Vie
         isFocusableInTouchMode = true
         session.onChange = { postInvalidateOnAnimation() }
         contentDescription = "Terminal"
+        keepScreenOn = settings.terminalAwake
     }
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
@@ -100,11 +103,13 @@ class TerminalView(context: Context, private val session: TerminalSession) : Vie
     })
     private val scale = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(d: ScaleGestureDetector): Boolean {
-            textDp = (textDp * d.scaleFactor).coerceIn(7f, 28f)
+            textDp = (textDp * d.scaleFactor).coerceIn(MIN, MAX)
             paint.textSize = textDp * density
             fit()
             return true
         }
+
+        override fun onScaleEnd(d: ScaleGestureDetector) { settings.terminalSize = textDp }
     })
 
     @SuppressLint("ClickableViewAccessibility")
@@ -112,6 +117,14 @@ class TerminalView(context: Context, private val session: TerminalSession) : Vie
         scale.onTouchEvent(e)
         if (!scale.isInProgress) gestures.onTouchEvent(e)
         return true
+    }
+
+    /** Takes over what was changed in the terminal's settings. */
+    fun applySettings() {
+        textDp = settings.terminalSize
+        paint.textSize = textDp * density
+        keepScreenOn = settings.terminalAwake
+        fit()
     }
 
     fun paste() {
@@ -158,12 +171,20 @@ class TerminalView(context: Context, private val session: TerminalSession) : Vie
             }
         }
         if (off == 0 && t.cursorVisible && !session.closed) {
-            // A thin blinking bar. Without focus it stays on, so it can still be found.
-            if (!hasFocus() || System.currentTimeMillis() / BLINK % 2 == 0L) {
-                paint.color = CURSOR; paint.alpha = 255
-                c.drawRect(t.cx * cw, t.cy * chh, t.cx * cw + 2 * density, (t.cy + 1) * chh, paint)
+            // Without focus the cursor stays on, so it can still be found.
+            val blinks = settings.terminalBlink && hasFocus()
+            if (!blinks || System.currentTimeMillis() / BLINK % 2 == 0L) {
+                paint.color = CURSOR
+                val x = t.cx * cw
+                val y = t.cy * chh
+                when (settings.terminalCursor) {
+                    "block" -> { paint.alpha = 130; c.drawRect(x, y, x + cw, y + chh, paint) }
+                    "underline" -> c.drawRect(x, y + chh - 2 * density, x + cw, y + chh, paint)
+                    else -> c.drawRect(x, y, x + 2 * density, y + chh, paint)
+                }
+                paint.alpha = 255
             }
-            if (hasFocus()) postInvalidateDelayed(BLINK - System.currentTimeMillis() % BLINK)
+            if (blinks) postInvalidateDelayed(BLINK - System.currentTimeMillis() % BLINK)
         }
     }
 
@@ -243,6 +264,8 @@ class TerminalView(context: Context, private val session: TerminalSession) : Vie
         const val BG = 0xFF05080A.toInt()
         const val FG = 0xFFB9F5D4.toInt()
         const val CURSOR = 0xFF00FF9C.toInt()
+        const val MIN = 5f
+        const val MAX = 24f
         private const val BLINK = 600L
     }
 }

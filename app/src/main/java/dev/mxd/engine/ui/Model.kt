@@ -9,10 +9,13 @@ import dev.mxd.engine.core.Catalog
 import dev.mxd.engine.core.Container
 import dev.mxd.engine.core.Engine
 import dev.mxd.engine.core.EngineApi
+import dev.mxd.engine.core.Finder
+import dev.mxd.engine.core.Found
 import dev.mxd.engine.core.Image
 import dev.mxd.engine.core.ImageInfo
 import dev.mxd.engine.core.Network
 import dev.mxd.engine.core.Online
+import dev.mxd.engine.core.RepoApp
 import dev.mxd.engine.core.RunInput
 import dev.mxd.engine.core.StoreApp
 import dev.mxd.engine.core.Tool
@@ -22,8 +25,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
@@ -63,6 +70,8 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
     val busy = mutableStateListOf<String>()
     val terminals = mutableStateListOf<TerminalSession>()
     var terminal by mutableStateOf(0)
+    /** The page with everything that can be installed. It covers the tabs. */
+    var browsing by mutableStateOf(false)
     var tab by mutableStateOf(Tab.Home)
 
     suspend fun poll() {
@@ -87,6 +96,7 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
     internal fun showMore(v: List<Volume>, n: List<Network>, apps: List<StoreApp>) { volumes = v; networks = n; community = apps; storeLoaded = true }
 
     fun reset() {
+        browsing = false
         volumes = null; networks = null
         usage = emptyMap(); lastUsage = null
         containers = emptyList(); images = emptyList(); projects = emptyList(); loaded = false
@@ -148,19 +158,23 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
     /** [env] holds settings from a catalog. Null leaves the project's own settings alone. */
     fun saveProject(name: String, text: String, start: Boolean, env: String? = null) {
         fun write() {
-            api.writeFile(name, text)
+            api.writeFile(name, text, composeFile(name))
             if (env != null) { api.writeFile(name, env, ".env"); if ("stack.env" in text) api.writeFile(name, env, "stack.env") }
         }
         if (start) run("Start $name", listOf("docker", "compose", "--progress", "plain", "up", "-d", "--build"), name, before = ::write)
         else act(name) { write() }
     }
 
-    suspend fun readProject(name: String) = withContext(Dispatchers.IO) { runCatching { api.readFile(name) }.getOrDefault("") }
+    suspend fun readProject(name: String) = withContext(Dispatchers.IO) { runCatching { api.readFile(name, composeFile(name)) }.getOrDefault("") }
+
+    /** Projects from the internet use one of four names. Docker takes the first of these that is there. */
+    private fun composeFile(project: String) =
+        listOf("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml").firstOrNull { runCatching { api.readFile(project, it) }.isSuccess } ?: "compose.yaml"
 
     /** Stops the project's containers first, so nothing is left running without its file. */
     fun deleteProject(name: String) = run(
         "Delete $name", listOf("docker", "compose", "--progress", "plain", "down", "--remove-orphans"), name,
-        after = { code -> if (code == 0) act(name) { api.deleteProject(name) } },
+        after = { code -> if (code == 0) { act(name) { api.deleteProject(name) }; forget(name) } },
     )
 
     fun updateProject(name: String) = run(
@@ -212,8 +226,72 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
         }
     }
 
-    suspend fun searchHub(text: String): Result<List<StoreApp>> = withContext(Dispatchers.IO) {
-        runCatching { Catalog.hub((online ?: throw IOException("offline")).get("https://hub.docker.com/v2/search/repositories?page_size=25&query=" + EngineApi.enc(text))) }
+    // ---- Searching online ----
+
+    private val finder = online?.let(::Finder)
+    var hub by mutableStateOf<Found<StoreApp>?>(null); private set
+    var repos by mutableStateOf<Found<RepoApp>?>(null); private set
+    private var hubJob: Job? = null
+    private var repoJob: Job? = null
+
+    /** Finds images on Docker Hub and drops those that are only made for PCs. */
+    fun searchHub(text: String) {
+        if (hub?.query == text && hub?.error == null) return
+        hubJob?.cancel()
+        hubJob = search(Found<StoreApp>(text), { hub = it }, {
+            Catalog.hub(online!!.get("https://hub.docker.com/v2/search/repositories?page_size=25&query=" + EngineApi.enc(text)))
+        }) { a -> a.takeIf { finder!!.forPhones(it.image!!) == true } }
+    }
+
+    /** Finds projects on GitHub that come with a compose file the engine can run. [more] looks further down the list. */
+    fun searchRepos(text: String, more: Boolean = false) {
+        val before = repos?.takeIf { it.query == text && it.error == null }
+        if (before != null && (!more || before.searching)) return
+        repoJob?.cancel()
+        repoPage = if (before != null) repoPage + 1 else 1
+        repoJob = search(before?.copy(searching = true) ?: Found<RepoApp>(text), { repos = it }, { finder!!.repos(text, repoPage) }) { finder!!.check(it) }
+    }
+    private var repoPage = 1
+
+    /** Checks everything that was found, a few at a time, and shows what passes as soon as it is known. */
+    private fun <R, T> search(start: Found<T>, show: (Found<T>) -> Unit, find: () -> List<R>, check: (R) -> T?): Job {
+        var now = start
+        show(now)
+        return scope.launch {
+            val list = withContext(Dispatchers.IO) { runCatching { if (online == null) throw IOException("offline"); find() } }.getOrElse {
+                if (isActive) show(now.copy(searching = false, error = it.message ?: "The search didn't work"))
+                return@launch
+            }
+            now = now.copy(waiting = list.size); show(now)
+            val turns = Semaphore(8)
+            val checks = list.map { r -> async(Dispatchers.IO) { turns.withPermit { runCatching { check(r) }.getOrNull() } } }
+            // In the order of the search, so rows don't jump.
+            for (c in checks) {
+                val ok = c.await()
+                now = if (ok != null) now.copy(items = (now.items + ok).distinct(), waiting = now.waiting - 1) else now.copy(left = now.left + 1, waiting = now.waiting - 1)
+                show(now)
+            }
+            show(now.copy(searching = false))
+        }
+    }
+
+    internal fun showFound(r: Found<RepoApp>, h: Found<StoreApp>) { repos = r; hub = h }
+
+    // ---- Apps from the store ----
+
+    /** Installed apps that aren't one of the tested tools: project name and the name to show. */
+    var storeApps by mutableStateOf(engine.settings.storeApps); private set
+
+    private fun remember(id: String, title: String) { storeApps = storeApps + (id to title); engine.settings.storeApps = storeApps }
+
+    private fun forget(id: String) { if (id in storeApps) { storeApps = storeApps - id; engine.settings.storeApps = storeApps } }
+
+    fun installRepo(r: RepoApp) {
+        remember(r.id, r.name)
+        // Without files to build or mount, only the top folder is downloaded.
+        val clone = "git clone --depth 1 " + (if (r.needs.needsFiles) "" else "--filter=blob:none --sparse ") + "-- \"$1\" \"/data/projects/$2\""
+        val settings = "[ -e .env ] || for f in .env.example .env.sample env.example; do [ -f $" + "f ] && { cp $" + "f .env; echo \"Settings copied from $" + "f\"; break; }; done"
+        run("Install ${r.name}", listOf("sh", "-c", "$clone && cd \"/data/projects/$2\" && { $settings; exec sh /usr/lib/mxd/tool-install \"$2\"; }", "sh", "https://github.com/${r.repo}", r.id))
     }
 
     suspend fun fetch(url: String): Result<String> = withContext(Dispatchers.IO) { runCatching { (online ?: throw IOException("offline")).get(url) } }
@@ -229,8 +307,13 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
 
     fun takenPorts(): Set<Int> = engine.ports.value.map { it.port }.toSet()
 
-    fun installApp(a: StoreApp, name: String, ports: List<AppPort>, answers: Map<String, String>) =
+    fun installApp(a: StoreApp, name: String, ports: List<AppPort>, answers: Map<String, String>) {
+        remember(name, a.title)
         run("Install ${a.title}", listOf("sh", "/usr/lib/mxd/tool-install", name), before = { api.writeFile(name, a.compose(ports, answers)) })
+    }
+
+    /** An app that came as a compose file, after the user looked at it. */
+    fun keepAsApp(id: String, title: String) = remember(id, title)
 
     fun toolName(id: String): String? = runCatching { tools }.getOrNull()?.firstOrNull { it.id == id }?.name
 
@@ -257,7 +340,8 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
     )
 
     /** Shows an installation that is still going on, or takes up one that failed. */
-    fun continueInstall(t: Tool) = run("Install ${t.name}", listOf("sh", "/usr/lib/mxd/tool-install", t.id))
+    fun continueInstall(t: Tool) = continueInstall(t.id, t.name)
+    fun continueInstall(id: String, title: String) = run("Install $title", listOf("sh", "/usr/lib/mxd/tool-install", id))
 
     fun toolShell(t: Tool) {
         // Only a service name means: an ordinary shell in that container.
@@ -352,6 +436,7 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
     fun openTerminal(title: String = "Engine", argv: List<String> = emptyList()) {
         terminals += TerminalSession(title) { api.terminal(argv) }
         terminal = terminals.lastIndex
+        browsing = false
         tab = Tab.Terminal
     }
 

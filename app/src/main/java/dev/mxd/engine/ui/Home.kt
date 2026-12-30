@@ -125,7 +125,7 @@ private fun RowScope.Part(share: Float, color: Color) {
 private fun Empty(m: Model, onAdd: () -> Unit) = Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
     Muted("Install a ready-made tool, or run any Docker image, command or link.")
     Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(onClick = { m.tab = Tab.Tools }) { Text("Browse tools") }
+        Button(onClick = { m.browsing = true }) { Text("Browse tools") }
         OutlinedButton(onClick = onAdd) { Text("Run something") }
     }
 }
@@ -276,7 +276,7 @@ private fun AddSheet(m: Model, onClose: () -> Unit, onNewProject: () -> Unit) {
             )
             Button(onClick = { error = m.runInput(text); if (error == null) onClose() }, Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(52.dp), enabled = text.isNotBlank()) { Text("Run") }
             Spacer(Modifier.height(12.dp))
-            Choice(Icons.Outlined.Widgets, "Browse tools", "Ready-made, one tap to install") { onClose(); m.tab = Tab.Tools }
+            Choice(Icons.Outlined.Widgets, "Browse tools", "Tested tools, apps and GitHub projects") { onClose(); m.browsing = true }
             Choice(Icons.Outlined.EditNote, "New project", "Write a compose file or start from a template", onNewProject)
             Choice(Icons.Outlined.FolderOpen, "Import an image file", "A file made with docker save") { file.launch(arrayOf("*/*")) }
         }

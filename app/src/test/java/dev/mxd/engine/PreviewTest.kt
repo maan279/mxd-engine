@@ -61,7 +61,13 @@ class PreviewTest {
         )
         val networks = listOf(Network("1", "ai-agents_default", "172.19.0.0/16", false), Network("2", "ai-agents_lab", "172.20.0.0/16", true), Network("3", "bridge", "172.17.0.0/16", false), Network("4", "host", null, false), Network("5", "none", null, false))
         val apps = Catalog.parse(javaClass.getResource("/templates.json")!!.readText())
-        rule.runOnUiThread { m.show(c, images, listOf("ai-agents", "kali", "postgres"), use); m.showMore(volumes, networks, apps) }
+        val file = "services:\n  app:\n    image: louislam/uptime-kuma:2\n    ports:\n      - 3001:3001\n"
+        val kuma = RepoApp("louislam/uptime-kuma", "A fancy self-hosted monitoring tool", 96_102, "compose.yaml", file, ComposeNeeds.read(file))
+        val mealie = RepoApp("mealie-recipes/mealie", "A recipe manager and meal planner with a rest API", 9_800, "compose.yaml", file, ComposeNeeds.read(file))
+        rule.runOnUiThread {
+            m.show(c, images, listOf("ai-agents", "kali", "postgres"), use); m.showMore(volumes, networks, apps)
+            m.showFound(Found("monitor", listOf(kuma, mealie), 12, 0, false), Found("monitor", Catalog.hub("""{"results":[{"repo_name":"louislam/uptime-kuma","short_description":"A monitoring tool","pull_count":389245684}]}"""), 7, 0, false))
+        }
     }
 
     /** Without an engine the screens report a lost connection, which would cover them. */
@@ -84,14 +90,23 @@ class PreviewTest {
         rule.onNodeWithText("web").performClick(); shot("$kind-container")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.runOnUiThread { m.tab = Tab.Tools }; shot("$kind-tools")
+        rule.runOnUiThread { m.browsing = true }; shot("$kind-browse")
+        rule.onNodeWithText("What do you need?").performTextInput("monitor"); rule.mainClock.advanceTimeBy(1_500)
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("mealie-recipes/mealie")); shot("$kind-search")
+        rule.onNodeWithText("mealie-recipes/mealie").performClick(); shot("$kind-repo")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Vaultwarden")); shot("$kind-store")
         rule.onNodeWithText("Vaultwarden").performClick(); shot("$kind-app")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.runOnUiThread { m.browsing = false }
         // Real output of the engine's shell, recorded with a terminal 48 characters wide.
         val t = TerminalSession("mxd") { throw IOException("offline") }
         rule.runOnUiThread { m.terminals += t; m.tab = Tab.Terminal }; rule.waitForIdle(); Thread.sleep(300)
         synchronized(t.emulator) { t.emulator.write("\u001bc".toByteArray()); t.emulator.write(javaClass.getResource("/shell.txt")!!.readBytes()) }
         rule.runOnUiThread { t.onChange() }; shot("$kind-terminal")
+        rule.onNodeWithContentDescription("Terminal settings").performClick(); shot("$kind-terminal-settings")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
         rule.runOnUiThread { m.tab = Tab.Engine }; shot("$kind-engine")
         rule.onNodeWithText("Images").performScrollTo().performClick(); shot("$kind-images")
         rule.onNodeWithContentDescription("Close").performClick()

@@ -148,6 +148,29 @@ class CoreTest {
         assertEquals("vaultwarden/server:latest", Catalog.hub("""{"results":[{"repo_name":"vaultwarden/server","pull_count":389245684},{"repo_name":"-x"}]}""").single().image)
     }
 
+    @Test fun tellsWhatAComposeFileNeeds() {
+        fun needs(body: String) = ComposeNeeds.read("services:\n  app:\n$body")
+        val plain = needs("    image: ghcr.io/a/b:${'$'}{TAG:-1.2}\n    volumes:\n      - data:/data\n      - /etc/localtime:/etc/localtime:ro\n    # privileged: true\n")
+        assertEquals(ComposeNeeds(listOf("ghcr.io/a/b:1.2"), false, false, null), plain)
+        assertTrue(needs("    image: x\n    volumes:\n      - ./conf:/conf\n").needsFiles)
+        assertTrue(needs("    build: .\n").run { builds && needsFiles && problem == null })
+        for (bad in listOf(
+            "    image: x\n    privileged: true\n", "    image: x\n    network_mode: host\n", "    image: x\n    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n",
+            "    image: x\n    devices:\n      - /dev/dri:/dev/dri\n", "    image: x\n    volumes:\n      - \"/proc:/host/proc\"\n", "    image: ${'$'}{IMAGE}\n", "    restart: always\n",
+        )) assertNotNull(bad, needs(bad).problem)
+        assertNotNull(ComposeNeeds.read("hello: world").problem)
+        assertNotNull(needs("    image: x\n    deploy:\n      resources:\n        reservations:\n          devices:\n            - driver: nvidia\n").problem)
+    }
+
+    @Test fun takesImageNamesApart() {
+        assertEquals(Triple("docker.io", "library/nginx", "latest"), Finder.split("nginx"))
+        assertEquals(Triple("docker.io", "louislam/uptime-kuma", "2"), Finder.split("louislam/uptime-kuma:2"))
+        assertEquals(Triple("ghcr.io", "a/b/c", "sha256:12"), Finder.split("ghcr.io/a/b/c:1@sha256:12"))
+        assertEquals(Triple("localhost:5000", "x", "latest"), Finder.split("localhost:5000/x"))
+        assertEquals("https://ghcr.io/token?service=ghcr.io&scope=repository%3Aa%2Fb%3Apull", Refused("Bearer realm=\"https://ghcr.io/token\",service=\"ghcr.io\"").tokenUrl("a/b"))
+        assertNull(Refused("Bearer realm=\"http://x\"").tokenUrl("a"))
+    }
+
     @Test fun refusesToolsThatLeaveTheirFolder() {
         val good = File("src/main/assets/tools/catalog.json").readText()
         assertThrows(IllegalArgumentException::class.java) { Tool.parse(good.replace("\"check.py\"", "\"../check.py\"")) }

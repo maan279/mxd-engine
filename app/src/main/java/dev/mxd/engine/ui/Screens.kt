@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,12 +75,15 @@ fun MainScreen(m: Model) {
     val state by m.engine.state.collectAsState()
     val running = state is EngineState.Running
     val snack = remember { SnackbarHostState() }
+    // Keeps what each tab shows, such as an opened project or how far a list was scrolled.
+    val pages = rememberSaveableStateHolder()
+    val browsing = running && m.browsing
     LaunchedEffect(running) { if (running) m.poll() else m.reset() }
     LaunchedEffect(m.message) { m.message?.let { snack.showSnackbar(it); m.message = null } }
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+            if (!browsing) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
                         selected = m.tab == t, onClick = { m.tab = t }, icon = { Icon(t.icon, null) },
@@ -91,12 +95,15 @@ fun MainScreen(m: Model) {
     ) { pad ->
         Box(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) {
             when {
-                m.tab == Tab.Engine -> EngineScreen(m, state)
+                browsing -> pages.SaveableStateProvider("browse") { BrowseScreen(m) }
+                m.tab == Tab.Engine -> pages.SaveableStateProvider("Engine") { EngineScreen(m, state) }
                 !running -> StartScreen(m, state)
-                else -> when (m.tab) {
-                    Tab.Home -> HomeScreen(m, state as EngineState.Running)
-                    Tab.Tools -> StoreScreen(m)
-                    else -> TerminalScreen(m)
+                else -> pages.SaveableStateProvider(m.tab.name) {
+                    when (m.tab) {
+                        Tab.Home -> HomeScreen(m, state as EngineState.Running)
+                        Tab.Tools -> ToolsScreen(m)
+                        else -> TerminalScreen(m)
+                    }
                 }
             }
         }
@@ -305,6 +312,9 @@ private fun TerminalScreen(m: Model) {
     var ctrl by remember { mutableStateOf(false) }
     var alt by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<TerminalView?>(null) }
+    var options by remember { mutableStateOf(false) }
+    var keys by remember { mutableStateOf(m.engine.settings.terminalKeys) }
+    if (options) TerminalOptions(m, { view?.applySettings(); keys = m.engine.settings.terminalKeys }, { view?.copyAll(); m.message = "Copied the whole terminal" }) { options = false }
     val neon = Color(TerminalView.CURSOR)
     val ink = Color(0xFF04110B)
     val quiet = Color(0xFF13241C)
@@ -326,24 +336,53 @@ private fun TerminalScreen(m: Model) {
                 }
             }
             IconButton(onClick = { m.openTerminal() }) { Icon(Icons.Outlined.Add, "New terminal", tint = neon) }
-            IconButton(onClick = { view?.copyAll(); m.message = "Copied the whole terminal" }) { Icon(Icons.Outlined.ContentCopy, "Copy everything", Modifier.size(20.dp), tint = neon) }
+            IconButton(onClick = { options = true }) { Icon(Icons.Outlined.TextFields, "Terminal settings", Modifier.size(20.dp), tint = neon) }
             IconButton(onClick = { view?.paste() }) { Icon(Icons.Outlined.ContentPaste, "Paste", Modifier.size(20.dp), tint = neon) }
         }
         key(session) {
             AndroidView(
-                { TerminalView(it, session).also { v -> view = v; v.onCtrlUsed = { ctrl = false; alt = false } } },
+                { TerminalView(it, session, m.engine.settings).also { v -> view = v; v.onCtrlUsed = { ctrl = false; alt = false } } },
                 Modifier.weight(1f).fillMaxWidth(),
             )
         }
         @Composable fun RowScope.k(label: String, on: Boolean = false, repeats: Boolean = false, run: (TerminalView) -> Unit) =
             TerminalKey(label, on, repeats) { view?.let(run) }
-        Row(Modifier.fillMaxWidth()) {
+        if (keys) Row(Modifier.fillMaxWidth()) {
             k("ESC") { it.send("\u001b") }; k("/") { it.type("/") }; k("-") { it.type("-") }; k("|") { it.type("|") }
             k("HOME") { it.send("\u001b[H") }; k("↑", repeats = true) { it.arrow('A') }; k("END") { it.send("\u001b[F") }; k("PGUP", repeats = true) { it.send("\u001b[5~") }
         }
-        Row(Modifier.fillMaxWidth()) {
+        if (keys) Row(Modifier.fillMaxWidth()) {
             k("TAB") { it.send("\t") }; k("CTRL", ctrl) { it.ctrl = !it.ctrl; ctrl = it.ctrl }; k("ALT", alt) { it.alt = !it.alt; alt = it.alt }; k("~") { it.type("~") }
             k("←", repeats = true) { it.arrow('D') }; k("↓", repeats = true) { it.arrow('B') }; k("→", repeats = true) { it.arrow('C') }; k("PGDN", repeats = true) { it.send("\u001b[6~") }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun TerminalOptions(m: Model, onChange: () -> Unit, onCopy: () -> Unit, onClose: () -> Unit) {
+    val s = m.engine.settings
+    var size by remember { mutableFloatStateOf(s.terminalSize) }
+    var cursor by remember { mutableStateOf(s.terminalCursor) }
+    var blink by remember { mutableStateOf(s.terminalBlink) }
+    var keys by remember { mutableStateOf(s.terminalKeys) }
+    var awake by remember { mutableStateOf(s.terminalAwake) }
+    // No scrim, so the text behind it shows what the settings do.
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow, scrimColor = Color.Transparent) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+            Text("Terminal settings", style = MaterialTheme.typography.headlineSmall)
+            Pick("Text size", "${size.roundToInt()}", size, TerminalView.MIN..TerminalView.MAX, 1) { size = it; s.terminalSize = it; onChange() }
+            Muted("You can also pinch the terminal with two fingers.")
+            Text("Cursor", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("bar" to "Bar", "block" to "Block", "underline" to "Underline").forEach { (id, label) ->
+                    FilterChip(cursor == id, { cursor = id; s.terminalCursor = id; onChange() }, { Text(label) })
+                }
+            }
+            Toggle("Blinking cursor", "", blink) { blink = it; s.terminalBlink = it; onChange() }
+            Toggle("Extra keys", "Two rows with Esc, Tab, Ctrl and arrows.", keys) { keys = it; s.terminalKeys = it; onChange() }
+            Toggle("Keep the screen on", "While a terminal is open.", awake) { awake = it; s.terminalAwake = it; onChange() }
+            FilledTonalButton(onClick = { onCopy(); onClose() }, Modifier.padding(top = 12.dp)) { Text("Copy the whole terminal") }
         }
     }
 }

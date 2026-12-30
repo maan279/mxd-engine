@@ -21,6 +21,8 @@ data class StoreApp(
     val title: String, val about: String, val categories: List<String>, val note: String = "",
     val image: String? = null, val stack: String? = null, val ports: List<AppPort> = emptyList(),
     val folders: List<String> = emptyList(), val settings: List<AppSetting> = emptyList(), val command: List<String> = emptyList(),
+    /** Downloads of its image. Sorts the well-known ones to the top. */
+    val pulls: Long = 0,
 ) {
     val id = RunInput.projectName(title)
 
@@ -70,8 +72,11 @@ data class ImageInfo(val phoneVersion: Boolean, val ports: List<AppPort>, val fo
 }
 
 object Catalog {
-    /** Collected by the community from many lists, in the format of Portainer's templates. */
-    const val COMMUNITY = "https://raw.githubusercontent.com/Lissy93/portainer-templates/main/templates.json"
+    /**
+     * Apps collected by the community, in the format of Portainer's templates. GitHub checks every week
+     * which of them the engine can run: scripts/check-catalog.py.
+     */
+    const val COMMUNITY = "https://raw.githubusercontent.com/maan279/mxd-engine/main/catalog/apps.json"
 
     /** The tools that were tested on a phone. New ones appear in the app without an update. */
     const val TOOLS = "https://raw.githubusercontent.com/maan279/mxd-engine/main/app/src/main/assets/tools"
@@ -83,7 +88,7 @@ object Catalog {
     fun parse(json: String): List<StoreApp> {
         val list = if (json.trimStart().startsWith("[")) JSONArray(json) else JSONObject(json).getJSONArray("templates")
         return List(list.length()) { i -> list.optJSONObject(i)?.let(::app) }.filterNotNull().distinctBy { it.id to (it.image ?: it.stack) }
-            .sortedBy { it.title.lowercase() }
+            .sortedWith(compareBy({ -it.pulls }, { it.title.lowercase() }))
     }
 
     /** Null when the entry can't work here: it needs parts of the phone that containers never get. */
@@ -98,7 +103,7 @@ object Catalog {
             val file = repo.optString("stackfile").trimStart('/')
             if (file.isEmpty() || ".." in file) return null
             val address = "https://raw.githubusercontent.com/${m.groupValues[1]}/${m.groupValues[2]}/HEAD/" + file.split('/').joinToString("/", transform = EngineApi::enc)
-            return StoreApp(title, about, categories, plain(o.optString("note")), stack = address, settings = settings)
+            return StoreApp(title, about, categories, plain(o.optString("note")), stack = address, settings = settings, pulls = o.optLong("pulls"))
         }
         val image = o.optString("image").trim()
         val network = o.optString("network")
@@ -110,7 +115,7 @@ object Catalog {
             folders = binds.filter { !it.optString("bind").trim().startsWith("/etc/") }.map { it.optString("container").substringBefore(':').trim() }
                 .filter { it.startsWith("/") && !file.containsMatchIn(it) }.distinct(),
             settings = settings,
-            command = o.optString("command").trim().takeIf { it.isNotEmpty() }?.let(RunInput::split).orEmpty(),
+            command = o.optString("command").trim().takeIf { it.isNotEmpty() }?.let(RunInput::split).orEmpty(), pulls = o.optLong("pulls"),
         )
     }
 
@@ -157,12 +162,24 @@ object Catalog {
 
 /** Reads small text files from the internet and keeps a copy, so the store also opens without a connection. */
 class Online(private val cache: File) {
-    fun get(url: String): String {
+    private fun open(url: String): HttpURLConnection {
         if (!url.startsWith("https://")) throw IOException("Only links that start with https:// work")
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 15_000
-        c.readTimeout = 30_000
+        return (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 30_000 }
+    }
+
+    fun exists(url: String): Boolean {
+        val c = open(url)
+        c.requestMethod = "HEAD"
+        try { return c.responseCode == 200 } finally { c.disconnect() }
+    }
+
+    fun get(url: String, accept: String? = null, token: String? = null): String {
+        val c = open(url)
+        if (accept != null) c.setRequestProperty("Accept", accept)
+        if (token != null) c.setRequestProperty("Authorization", "Bearer $token")
         try {
+            if (c.responseCode == 401) throw Refused(c.getHeaderField("WWW-Authenticate").orEmpty())
+            if (c.responseCode in setOf(403, 429)) throw IOException("${URL(url).host} only allows a few searches a minute. Wait a moment, then try again.")
             if (c.responseCode != 200) throw IOException("${URL(url).host} answered ${c.responseCode}")
             val out = java.io.ByteArrayOutputStream()
             c.inputStream.use { s ->
