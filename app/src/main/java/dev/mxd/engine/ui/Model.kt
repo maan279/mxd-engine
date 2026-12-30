@@ -25,7 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -263,13 +263,18 @@ class Model(val engine: Engine, private val online: Online? = null, private val 
                 return@launch
             }
             now = now.copy(waiting = list.size); show(now)
-            val turns = Semaphore(8)
-            val checks = list.map { r -> async(Dispatchers.IO) { turns.withPermit { runCatching { check(r) }.getOrNull() } } }
-            // In the order of the search, so rows don't jump.
-            for (c in checks) {
-                val ok = c.await()
-                now = if (ok != null) now.copy(items = (now.items + ok).distinct(), waiting = now.waiting - 1) else now.copy(left = now.left + 1, waiting = now.waiting - 1)
-                show(now)
+            val turns = Semaphore(12)
+            // Shown as soon as they are known, in the order of the search.
+            val passed = java.util.TreeMap<Int, T>()
+            coroutineScope {
+                list.forEachIndexed { i, r ->
+                    launch {
+                        val ok = turns.withPermit { withContext(Dispatchers.IO) { runCatching { check(r) }.getOrNull() } }
+                        if (ok != null) passed[i] = ok
+                        now = now.copy(items = (start.items + passed.values).distinct(), left = now.left + if (ok == null) 1 else 0, waiting = now.waiting - 1)
+                        show(now)
+                    }
+                }
             }
             show(now.copy(searching = false))
         }

@@ -11,6 +11,8 @@ open class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // How many connections to one server are kept for the next request. The searches make many small ones.
+        System.setProperty("http.maxConnections", "12")
         engine = Engine(this)
     }
 

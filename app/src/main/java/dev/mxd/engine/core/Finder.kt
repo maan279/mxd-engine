@@ -57,8 +57,7 @@ class Finder(private val online: Online) {
 
     /** Null when the project has nothing the engine can start. */
     fun check(r: Repo): RepoApp? {
-        val file = NAMES.firstOrNull { online.exists("$RAW${r.name}/HEAD/$it") } ?: return null
-        val text = online.get("$RAW${r.name}/HEAD/$file")
+        val (file, text) = NAMES.firstNotNullOfOrNull { n -> online.find("$RAW${r.name}/HEAD/$n")?.let { n to it } } ?: return null
         val needs = ComposeNeeds.read(text)
         if (needs.problem != null || needs.images.size > 12) return null
         // An image that the project builds itself has a name, but is on no server.

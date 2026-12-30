@@ -167,17 +167,21 @@ class Online(private val cache: File) {
         return (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 30_000 }
     }
 
-    fun exists(url: String): Boolean {
-        val c = open(url)
-        c.requestMethod = "HEAD"
-        try { return c.responseCode == 200 } finally { c.disconnect() }
-    }
+    /** Null when there is nothing at that address. */
+    fun find(url: String): String? = try { get(url) } catch (_: java.io.FileNotFoundException) { null }
 
+    /** Reads every answer to its end, so the connection can be used again. That makes many small requests much faster. */
     fun get(url: String, accept: String? = null, token: String? = null): String {
         val c = open(url)
         if (accept != null) c.setRequestProperty("Accept", accept)
         if (token != null) c.setRequestProperty("Authorization", "Bearer $token")
+        var clean = false
         try {
+            if (c.responseCode >= 400) {
+                c.errorStream?.use { it.readBytes() }
+                clean = true
+            }
+            if (c.responseCode == 404) throw java.io.FileNotFoundException("${URL(url).host} doesn't have it")
             if (c.responseCode == 401) throw Refused(c.getHeaderField("WWW-Authenticate").orEmpty())
             if (c.responseCode in setOf(403, 429)) throw IOException("${URL(url).host} only allows a few searches a minute. Wait a moment, then try again.")
             if (c.responseCode != 200) throw IOException("${URL(url).host} answered ${c.responseCode}")
@@ -191,8 +195,9 @@ class Online(private val cache: File) {
                     if (out.size() > MAX) throw IOException("That file is too big for a catalog")
                 }
             }
+            clean = true
             return out.toString("UTF-8")
-        } finally { c.disconnect() }
+        } finally { if (!clean) c.disconnect() }
     }
 
     private fun kept(url: String) = File(cache, "catalog-" + Integer.toHexString(url.hashCode()) + ".json")
